@@ -1,0 +1,15 @@
+# One gram at 32.5 km/s, entering at 130 km over western Slovakia and burning up near 75 km,
+# with the single-body equations in the 1976 standard atmosphere (models/flight.py, AblationFlight).
+# Seen by AGO, ARBO and KNM.
+model: ablation
+location:
+  latitude: 48.37
+  longitude: 17.37
+  altitude: 130000
+velocity:
+  x: -8682
+  y: 28657
+  z: -12755
+mass: 0.001
+density: 1000
+time: 2025-10-01T20:20:20

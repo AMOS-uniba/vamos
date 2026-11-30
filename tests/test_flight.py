@@ -1,6 +1,6 @@
 """
 The flight models (models/flight.py): `linear` is what vamos always flew, `ballistic` adds gravity
-and the rotating frame, and both are read back at arbitrary times.
+and the rotating frame, `ablation` adds the air, and all are read back at arbitrary times.
 """
 import numpy as np
 import pytest
@@ -9,9 +9,12 @@ from astropy import units as u
 from models.flight import (
     GM,
     OMEGA,
+    AblationFlight,
     BallisticFlight,
     LinearFlight,
     flight,
+    geodetic_height,
+    luminous_efficiency,
     rotating_frame_acceleration,
 )
 from models.meteor import Meteor
@@ -77,3 +80,63 @@ def test_the_light_peaks_at_the_configured_magnitude():
     state = LinearFlight(CONFIG | {'magnitude': -3.0}).at(np.linspace(0, 2, 801))
     assert state.magnitude.min() == pytest.approx(-3.0, abs=1e-4)
     assert state.seconds[np.argmin(state.magnitude)] == pytest.approx(2 * 5 / 8, abs=0.01)
+
+
+ABLATING = {
+    'model': 'ablation',
+    'location': {'latitude': 48.37, 'longitude': 17.37, 'altitude': 130000},
+    'velocity': {'x': -8682, 'y': 28657, 'z': -12755},
+    'mass': 0.001,
+    'time': '2025-10-01T20:20:20',
+}
+
+
+def test_the_geodetic_height_is_astropys():
+    from astropy.coordinates import EarthLocation
+    points = EarthLocation.from_geodetic([17.4, -70.7, 155.0, 0.0] * u.deg, [48.4, -30.2, -31.1, 89.9] * u.deg,
+                                         [130e3, 80e3, 0.0, 10e3] * u.m)
+    positions = np.column_stack([points.x.to_value(u.m), points.y.to_value(u.m), points.z.to_value(u.m)])
+    np.testing.assert_allclose(geodetic_height(positions), [130e3, 80e3, 0.0, 10e3], atol=1e-3)
+
+
+def test_without_air_ablation_is_ballistic(monkeypatch):
+    import models.flight
+    monkeypatch.setattr(models.flight, 'us1976_density', lambda height: np.zeros_like(np.asarray(height, dtype=float)))
+    config = ABLATING | {'duration': 2.0}
+    seconds = np.linspace(0, 2, 11)
+    ablating, ballistic = AblationFlight(config).at(seconds), BallisticFlight(config).at(seconds)
+    np.testing.assert_allclose(ablating.position, ballistic.position, atol=1e-3)
+    np.testing.assert_allclose(ablating.mass, 0.001)
+    assert np.all(ablating.power == 0)
+
+
+def test_a_gram_at_32_km_s_burns_up_where_meteors_do():
+    meteor = AblationFlight(ABLATING)
+    state = meteor.at(np.linspace(0, meteor.end(), 400))
+    heights = geodetic_height(state.position)
+    speed = np.linalg.norm(state.velocity, axis=1)
+    brightest = np.argmax(state.power)
+    # Ends in the meteor layer, having lost nearly everything
+    assert 65e3 < heights[-1] < 95e3
+    assert state.mass[-1] < 1e-5 * state.mass[0]
+    # Mass only ever goes, and the speed only falls once there is air to slow it
+    assert np.all(np.diff(state.mass) <= 0)
+    assert speed[-1] < 0.9 * speed[0]
+    # Brightest in the 70 to 100 km a gram reaches, at roughly the magnitude one has
+    assert 70e3 < heights[brightest] < 100e3
+    assert -4 < state.magnitude[brightest] < 1
+
+
+def test_the_luminous_efficiency_is_a_few_percent_and_nothing_below_the_excitation_threshold():
+    tau = luminous_efficiency(np.array([5000.0, 20000.0, 40000.0, 70000.0]))
+    assert tau[0] == 0
+    assert np.all((tau[1:] > 0.001) & (tau[1:] < 0.1))
+
+
+def test_a_pinned_luminous_efficiency_is_used():
+    pinned = AblationFlight(ABLATING | {'luminous_efficiency': 0.01})
+    seconds = np.linspace(0, pinned.end(), 50)
+    state = pinned.at(seconds)
+    lost = -np.gradient(state.mass, seconds)
+    speed = np.linalg.norm(state.velocity, axis=1)
+    np.testing.assert_allclose(state.power[5:-5], (0.01 * speed ** 2 / 2 * lost)[5:-5], rtol=0.05)
