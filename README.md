@@ -38,3 +38,22 @@ The directions are measured in one of two ways (`astrometry`):
 
 `tests/test_trajectory_recovery.py` and `tests/test_plates.py` solve such jobs and hold the
 answers against the truth; their docstrings say what each step of difficulty showed.
+
+## Videos with truth in pixels
+
+`film.py` renders the same flight on video, as one observer's camera records it: through that
+observer's true plate (`plates.py`), refracted as the stars are, with the catalogue's stars, the sky,
+the Moon, the meteor smeared over each exposure and its wake, and the camera's noise. The frames go to
+FFmpeg as uncompressed Y800 in an AVI, as a station writes them (or FFV1, or H.264 at a given CRF).
+
+```bash
+python film.py config/meteors/ago-arbo.yaml config/observers/knm.yaml config/renderers/default.yaml \
+    -o knm.avi -t knm.yaml --seed 1 [--size 640x480]
+```
+
+`vamos-video-truth/1` gives, per frame, the head at the middle of the exposure in pixels (x right, y up
+from the bottom edge, pixel centres at halves: the `amos-identification/1` convention), where it was
+at the start and end of the exposure, its prompt light in counts before noise, and whether anything
+near it was clipped; the stars drawn; the plate, the pixel size and the flight. Frames are stamped at
+the start of their exposure. The same seed gives the same video. A frame smaller than the renderer's
+turns the gain down by the pixel's area, so the sky sits where it does at full size.
