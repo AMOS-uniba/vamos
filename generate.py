@@ -76,7 +76,8 @@ def topocentric(position: np.ndarray, times: Time, location: EarthLocation) -> A
     return itrs.transform_to(AltAz(obstime=times, location=location))
 
 
-def observe(meteor, observer: dict, options: dict, rng: np.random.Generator) -> tuple[dict, dict]:
+def observe(meteor, observer: dict, options: dict, rng: np.random.Generator,
+            stamps: np.random.Generator) -> tuple[dict, dict]:
     """ One observer's job entry and truth entry. Either may have no points, if it saw nothing. """
     fps = float(observer.get('fps', options['fps']))
     offset = float(observer.get('clock_offset', options['clock_offset']))
@@ -105,9 +106,9 @@ def observe(meteor, observer: dict, options: dict, rng: np.random.Generator) -> 
     noisy_magnitude = apparent[visible] + rng.normal(0, options['magnitude_noise'], altitude.size)
     # The clock: behind by `offset`, gaining `rate` seconds a second from the meteor's epoch, and
     # every frame stamped with an error of its own -- the clock is linear and the stamping is not.
-    # Drawn after the sky's noise, so that adding jitter leaves the positions as they were.
+    # Drawn from a generator of its own, so that adding jitter leaves every position as it was.
     elapsed = seconds[visible]
-    stamp_errors = rng.normal(0, jitter, elapsed.size) if jitter > 0 else np.zeros(elapsed.size)
+    stamp_errors = stamps.normal(0, jitter, elapsed.size) if jitter > 0 else np.zeros(elapsed.size)
     reported = times[visible] - (offset - rate * elapsed - stamp_errors) * u.s
 
     name = observer['name']
@@ -157,11 +158,12 @@ def generate(meteor_config: dict, observers: list[dict], options: dict | None = 
     """ The job and its truth. `options` override DEFAULTS; an observer's own keys override both. """
     options = DEFAULTS | (options or {})
     rng = np.random.default_rng(seed)
+    stamps = np.random.default_rng(None if seed is None else [seed, 1])
     meteor = make_flight(meteor_config)
 
     jobs, truths = [], []
     for observer in observers:
-        job, truth = observe(meteor, observer, options, rng)
+        job, truth = observe(meteor, observer, options, rng, stamps)
         if job['points']:
             jobs.append(job)
             truths.append(truth)
