@@ -49,6 +49,7 @@ DEFAULTS = dict(
     min_altitude=5.0,       # below this a camera sees nothing [deg]
     limiting_magnitude=4.0, # fainter than this, apparent, a camera sees nothing
     report_sigma=True,      # whether the job tells the solver the noise it was given
+    report_time_sigma=True, # whether it tells it the jitter, which nobody knows for a real station
 )
 
 
@@ -115,7 +116,7 @@ def observe(meteor, observer: dict, options: dict, rng: np.random.Generator,
     # A sigma of zero is no uncertainty at all, which a solver rightly refuses to divide by: noiseless
     # data goes without, and the solver estimates its scatter, which is then the arithmetic's
     point_sigma = {'sigma': sigma} if options['report_sigma'] and sigma > 0 else {}
-    timing = {'time_sigma': jitter} if options['report_sigma'] and jitter > 0 else {}
+    timing = {'time_sigma': jitter} if options['report_time_sigma'] and jitter > 0 else {}
     job = {
         'id': name,
         # As configured, not back out of EarthLocation, which hands them back a few ulps off

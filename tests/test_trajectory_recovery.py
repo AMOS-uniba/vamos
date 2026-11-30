@@ -10,8 +10,9 @@ demeteor.trajectory, compared with the truth they were made from.
               a. each clock off by a constant, which the offsets absorb exactly;
               b. each clock also running at its own rate -- a frame rate stated as 25 that is 25.02 --
                  which the 'drift' clock model fits, and the constant one cannot;
-              c. every frame stamped with an error of its own, which no clock model can remove, and
-                 which the solver can only weigh, when told how large it is.
+              c. every frame stamped with an error of its own, which no clock model can remove and the
+                 solver can only weigh: by what it is told, or, as nobody knows it for a real
+                 station, by what it estimates from the scatter along the track.
 
 In 2 and 3 a single recovery says little; the sigmas are what a caller will judge a solution by, so
 those steps look at the pulls -- (solved - true) / sigma -- over many meteors, which should be N(0, 1).
@@ -141,6 +142,12 @@ def jitter_pulls():
     return pulls(JITTERY, {})
 
 
+@pytest.fixture(scope='module')
+def estimated_jitter_pulls():
+    """ The realistic case: nobody knows a station's jitter, so the job says nothing of it. """
+    return pulls(JITTERY, {'report_time_sigma': False})
+
+
 class TestExact:
     """ 1. No noise, true clocks: the arithmetic's precision, and the microsecond of the times. """
 
@@ -219,11 +226,22 @@ class TestClockRates:
         assert point_errors(result, truth).max() < 1e-6
         assert np.abs(time_errors(result, truth)).max() < 2e-6
 
-    def test_without_noise_the_offset_model_cannot(self):
+    def test_without_noise_the_offset_model_cannot_follow_them(self):
         job, truth = generate(STRAIGHT, DRIFTING, EXACT, seed=1)
+        job['options']['jitter'] = 'none'
         result = solve_with(job, 'offset')
         assert abs(result['speed']['value'] - truth['speed']) > 1.0
         assert np.abs(time_errors(result, truth)).max() > 1e-4
+
+    def test_estimating_jitter_the_offset_model_calls_a_drift_jitter(self):
+        # What a clock model does not explain is scatter along the track, and the jitter estimate
+        # takes it: the drifting clocks get milliseconds of it, the true one none -- a jitter far
+        # above what a station should have is a clock the model does not fit
+        job, truth = generate(STRAIGHT, DRIFTING, EXACT, seed=1)
+        result = solve_with(job, 'offset')
+        jitter = {observer['id']: observer['clock']['jitter'] for observer in result['observers']}
+        assert jitter['AGO'] < 1e-6
+        assert jitter['ARBO'] > 1e-4 and jitter['KNM'] > 1e-4
 
     @pytest.mark.parametrize('quantity', ['speed', 'right_ascension', 'declination'])
     def test_the_sigmas_are_honest(self, drift_pulls, quantity):
@@ -237,14 +255,48 @@ class TestTimestampJitter:
     def test_told_its_size_the_sigmas_are_honest(self, jitter_pulls, quantity):
         assert_honest(jitter_pulls[quantity], quantity)
 
+    @pytest.mark.parametrize('quantity', ['speed', 'right_ascension', 'declination', 'offset'])
+    def test_estimating_its_size_the_sigmas_are_honest(self, estimated_jitter_pulls, quantity):
+        assert_honest(estimated_jitter_pulls[quantity], quantity)
+
     def test_the_corrected_times_are_as_good_as_the_stamps(self):
         job, truth = generate(STRAIGHT, JITTERY, {'fps': 25}, seed=3)
         result = solve_with(job)
         assert np.sqrt(np.mean(time_errors(result, truth) ** 2)) == pytest.approx(0.005, rel=0.3)
 
-    def test_told_its_size_the_speed_claims_less_precision(self):
+    def test_not_told_its_size_it_estimates_it(self):
+        job, truth = generate(STRAIGHT, JITTERY, {'fps': 25, 'dropout': 0.0}, seed=3)
+        for observer in job['observers']:
+            del observer['time_sigma']
+        result = solve_with(job)
+        for observer in result['observers']:
+            assert observer['clock']['jitter_estimated']
+            assert observer['clock']['jitter'] == pytest.approx(0.005, rel=0.35)
+
+    def test_told_or_estimated_the_speed_claims_the_same_precision(self):
         job, _ = generate(STRAIGHT, JITTERY, {'fps': 25}, seed=3)
         told = solve_with(job)['speed']['sigma']
         for observer in job['observers']:
             del observer['time_sigma']
-        assert told > 2 * solve_with(job)['speed']['sigma']
+        assert solve_with(job)['speed']['sigma'] == pytest.approx(told, rel=0.3)
+
+    def test_assuming_none_the_speed_claims_too_much(self):
+        job, _ = generate(STRAIGHT, JITTERY, {'fps': 25}, seed=3)
+        told = solve_with(job)['speed']['sigma']
+        for observer in job['observers']:
+            del observer['time_sigma']
+        job['options']['jitter'] = 'none'
+        assert solve_with(job)['speed']['sigma'] < 0.6 * told
+
+    def test_the_jitter_does_not_bias_the_speed(self):
+        # Frames exposed on a grid and stamped with noise make the time the noisy variable, and least
+        # squares on it flattens the slope: v sigma_t^2 / var(t), 0.2 % here with fixed weights. The
+        # solver's Deming fit must leave no bias beyond three standard errors of the mean.
+        jittery = [observer | {'jitter': 0.02} for observer in TRUE_CLOCKS]
+        relative = []
+        for seed in range(100):
+            job, truth = generate(STRAIGHT | {'duration': 2.0}, jittery, {'fps': 25, 'noise': 0.005}, seed=seed)
+            relative.append(solve_with(job)['speed']['value'] / truth['speed'] - 1)
+        relative = np.array(relative)
+        assert abs(relative.mean()) < 3 * relative.std() / math.sqrt(len(relative))
+
