@@ -14,6 +14,10 @@ Two documents come out:
     vamos-trajectory-truth/1    what it should find: the model, the line, the speed, every clock's
                                 offset, and each reported point's true time and position
 
+With `astrometry: plate` the altitudes and azimuths are not the truth plus noise but what a camera
+would measure: centroids on its sensor, reduced through a plate that demeteor.fitting has refined
+against the stars in the same frame (plates.py). The truth then records each observer's plates.
+
 A reported time is the true time minus the observer's offset, plus `clock_rate` times the seconds
 since the epoch, plus a timestamp error of its own of 1σ `jitter`. With neither of the last two, a
 solver that fits an offset per observer should land on `clock_offset` -- relative to whichever
@@ -33,6 +37,7 @@ from astropy import units as u
 from astropy.coordinates import ITRS, AltAz, CartesianRepresentation, EarthLocation
 from astropy.time import Time
 
+import plates
 from models.flight import flight as make_flight
 
 JOB_FORMAT = 'amos-trajectory-job/1'
@@ -50,6 +55,8 @@ DEFAULTS = dict(
     limiting_magnitude=4.0, # fainter than this, apparent, a camera sees nothing
     report_sigma=True,      # whether the job tells the solver the noise it was given
     report_time_sigma=True, # whether it tells it the jitter, which nobody knows for a real station
+    astrometry='direct',    # 'direct': the true direction plus `noise`; 'plate': through a fitted plate (plates.py)
+    plates=None,            # options for 'plate', over plates.DEFAULTS
 )
 
 
@@ -117,6 +124,18 @@ def observe(meteor, observer: dict, options: dict, rng: np.random.Generator,
     # data goes without, and the solver estimates its scatter, which is then the arithmetic's
     point_sigma = {'sigma': sigma} if options['report_sigma'] and sigma > 0 else {}
     timing = {'time_sigma': jitter} if options['report_time_sigma'] and jitter > 0 else {}
+    points = [
+        {'time': iso(t), 'altitude': float(alt), 'azimuth': float(az), 'magnitude': float(mag)} | point_sigma
+        for t, alt, az, mag in zip(reported, noisy_altitude, noisy_azimuth, noisy_magnitude, strict=True)
+    ]
+    kept = np.arange(altitude.size)
+    plate_report = None
+    if options['astrometry'] == 'plate':
+        points, plate_report = through_plate(meteor, observer, seconds[visible], location, apparent[visible],
+                                             [iso(t) for t in reported], options, rng)
+        kept = np.array(plate_report.pop('kept'), dtype=int)
+    elif options['astrometry'] != 'direct':
+        raise ValueError(f"Unknown astrometry {options['astrometry']!r}: 'direct' or 'plate'")
     job = {
         'id': name,
         # As configured, not back out of EarthLocation, which hands them back a few ulps off
@@ -126,10 +145,7 @@ def observe(meteor, observer: dict, options: dict, rng: np.random.Generator,
             'height': float(observer['location']['altitude']),
         },
         **timing,
-        'points': [
-            {'time': iso(t), 'altitude': float(alt), 'azimuth': float(az), 'magnitude': float(mag)} | point_sigma
-            for t, alt, az, mag in zip(reported, noisy_altitude, noisy_azimuth, noisy_magnitude, strict=True)
-        ],
+        'points': points,
     }
     true_positions = EarthLocation.from_geocentric(*state.position[visible].T, unit=u.m)
     truth = {
@@ -138,6 +154,7 @@ def observe(meteor, observer: dict, options: dict, rng: np.random.Generator,
         'clock_rate': rate,
         'jitter': jitter,
         'fps': fps,
+        **({'plate': plate_report} if plate_report is not None else {}),
         'points': [
             {
                 'time': iso(t), 'x': float(p[0]), 'y': float(p[1]), 'z': float(p[2]),
@@ -151,7 +168,26 @@ def observe(meteor, observer: dict, options: dict, rng: np.random.Generator,
                                                         state.velocity[visible], state.mass[visible], strict=True)
         ],
     }
+    # A point the plate put off the sensor is not in the job, so it is not in the truth either
+    truth['points'] = [truth['points'][index] for index in kept]
     return job, truth
+
+
+def through_plate(meteor, observer: dict, seconds: np.ndarray, location: EarthLocation, magnitude: np.ndarray,
+                  reported: list[str], options: dict, rng: np.random.Generator) -> tuple[list, dict]:
+    """
+    The visible points measured through a plate fitted to the stars (plates.py), in place of noise.
+
+    Where the meteor apparently was -- refracted, and with the trail's centroid `centroid_lag` behind
+    the head -- put on the sensor by the observer's true plate and reduced by the fitted one.
+    """
+    settings = plates.DEFAULTS | (options['plates'] or {}) | {'report_sigma': options['report_sigma']}
+    # Per observer, like the clocks: a longer exposure smears its trail further behind the head
+    settings['centroid_lag'] = float(observer.get('centroid_lag', settings['centroid_lag']))
+    lagging = seconds - settings['centroid_lag']
+    seen = topocentric(meteor.at(lagging).position, meteor.epoch + lagging * u.s, location)
+    return plates.measure(observer, plates.refract(seen.alt.to_value(u.deg)), seen.az.to_value(u.deg), magnitude,
+                          meteor.epoch + seconds * u.s, reported, meteor.epoch, settings, rng)
 
 
 def generate(meteor_config: dict, observers: list[dict], options: dict | None = None, *,
@@ -176,6 +212,9 @@ def generate(meteor_config: dict, observers: list[dict], options: dict | None = 
         'observers': jobs,
         'options': {'model': 'linear'},
     }
+    if options['astrometry'] == 'plate':
+        # Plates fitted to catalogue stars measure apparent positions, which the solver must unrefract
+        job['options']['refraction'] = {key: plates.REFRACTION[key] for key in ('pressure', 'wavelength')}
     truth = {
         'format': TRUTH_FORMAT,
         'seed': seed,
@@ -204,6 +243,8 @@ def main(argv=None):
     parser.add_argument('--dropout', type=float, help="probability that a frame is lost")
     parser.add_argument('--offsets', type=float, nargs='+', help="clock offset of each observer [s], in order")
     parser.add_argument('--no-sigma', action='store_true', help="do not tell the solver the noise")
+    parser.add_argument('--plates', action='store_true',
+                        help="measure through plates fitted to the stars (plates.py) instead of adding --noise")
     args = parser.parse_args(argv)
 
     observers = [yaml.safe_load(file) for file in args.observers]
@@ -216,6 +257,8 @@ def main(argv=None):
                if value is not None}
     if args.no_sigma:
         options['report_sigma'] = False
+    if args.plates:
+        options['astrometry'] = 'plate'
 
     job, truth = generate(yaml.safe_load(args.meteor), observers, options, seed=args.seed)
     yaml.safe_dump(job, args.outfile, sort_keys=False)
