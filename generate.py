@@ -104,7 +104,8 @@ def observe(meteor, observer: dict, options: dict, rng: np.random.Generator) -> 
     noisy_azimuth = (azimuth + rng.normal(0, sigma, azimuth.size) / np.cos(np.radians(altitude))) % 360
     noisy_magnitude = apparent[visible] + rng.normal(0, options['magnitude_noise'], altitude.size)
     # The clock: behind by `offset`, gaining `rate` seconds a second from the meteor's epoch, and
-    # every frame stamped with an error of its own -- the clock is linear and the stamping is not
+    # every frame stamped with an error of its own -- the clock is linear and the stamping is not.
+    # Drawn after the sky's noise, so that adding jitter leaves the positions as they were.
     elapsed = seconds[visible]
     stamp_errors = rng.normal(0, jitter, elapsed.size) if jitter > 0 else np.zeros(elapsed.size)
     reported = times[visible] - (offset - rate * elapsed - stamp_errors) * u.s
