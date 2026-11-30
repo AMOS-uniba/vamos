@@ -17,6 +17,7 @@ dependencies = [
     "pyyaml>=6.0.3",
     "scalyca>=0.2.7",
     "scipy>=1.18.0",
+    "sova",                 # the open meteor detector, which the rendered videos are tested against
 ]
 
 [dependency-groups]
@@ -35,3 +36,5 @@ testpaths = ["tests"]
 # this. CI checks demeteor out at the same relative place.
 [tool.uv.sources]
 demeteor = { path = "../demeteor", editable = true }
+# sova likewise: film.py renders the videos sova is held to, and the two change together
+sova = { path = "../sova", editable = true }
