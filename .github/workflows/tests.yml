@@ -50,7 +50,7 @@ jobs:
       # behind an `if __name__ == '__main__'` now. Importing one used to run it: it would parse this
       # step's argv, find no config, and exit.
       - name: Import everything
-        run: uv run --no-sync python -c "import models, effects, frame, render, simulate, observe"
+        run: uv run --no-sync python -c "import models, models.flight, effects, frame, render, simulate, observe, generate"
 
       # F82 -- undefined names -- is *not* in the blocking set here, and that is not because it does
       # not matter. Fifteen are left, down from thirty-one when sky/ went, and they are real:
