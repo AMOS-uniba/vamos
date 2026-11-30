@@ -14,9 +14,11 @@ Two documents come out:
     vamos-trajectory-truth/1    what it should find: the model, the line, the speed, every clock's
                                 offset, and each reported point's true time and position
 
-A reported time is the true time minus the observer's offset, so a solver that fits an offset per
-observer and adds it to the reported times should land on `clock_offset` -- relative to whichever
-observer it holds fixed, since nothing in the data says which clock is right.
+A reported time is the true time minus the observer's offset, plus `clock_rate` times the seconds
+since the epoch, plus a timestamp error of its own of 1σ `jitter`. With neither of the last two, a
+solver that fits an offset per observer should land on `clock_offset` -- relative to whichever
+observer it holds fixed, since nothing in the data says which clock is right. Each truth point's
+`time` is when the meteor really was there, so a solver's corrected times can be checked against it.
 
 `altitude` in an observer config is a height above the WGS84 ellipsoid, as EarthLocation takes it,
 and goes into the job as `height`. The AMOS server's own altitudes are orthometric; it converts.
@@ -42,6 +44,8 @@ DEFAULTS = dict(
     magnitude_noise=0.1,    # 1σ of the reported apparent magnitude [mag]
     dropout=0.0,            # probability that a frame is lost
     clock_offset=0.0,       # [s], per observer unless given per observer
+    clock_rate=0.0,         # fractional rate error: the clock gains this many seconds per second
+    jitter=0.0,             # 1σ of each frame's own timestamp error [s]
     min_altitude=5.0,       # below this a camera sees nothing [deg]
     limiting_magnitude=4.0, # fainter than this, apparent, a camera sees nothing
     report_sigma=True,      # whether the job tells the solver the noise it was given
@@ -76,6 +80,8 @@ def observe(meteor, observer: dict, options: dict, rng: np.random.Generator) -> 
     """ One observer's job entry and truth entry. Either may have no points, if it saw nothing. """
     fps = float(observer.get('fps', options['fps']))
     offset = float(observer.get('clock_offset', options['clock_offset']))
+    rate = float(observer.get('clock_rate', options['clock_rate']))
+    jitter = float(observer.get('jitter', options['jitter']))
     location = location_of(observer)
     end = meteor.end() if hasattr(meteor, 'end') else meteor.duration()
 
@@ -97,10 +103,17 @@ def observe(meteor, observer: dict, options: dict, rng: np.random.Generator) -> 
     # Noise on the sky, not in azimuth: a degree of azimuth near the zenith is no distance at all
     noisy_azimuth = (azimuth + rng.normal(0, sigma, azimuth.size) / np.cos(np.radians(altitude))) % 360
     noisy_magnitude = apparent[visible] + rng.normal(0, options['magnitude_noise'], altitude.size)
-    reported = times[visible] - offset * u.s
+    # The clock: behind by `offset`, gaining `rate` seconds a second from the meteor's epoch, and
+    # every frame stamped with an error of its own -- the clock is linear and the stamping is not
+    elapsed = seconds[visible]
+    stamp_errors = rng.normal(0, jitter, elapsed.size) if jitter > 0 else np.zeros(elapsed.size)
+    reported = times[visible] - (offset - rate * elapsed - stamp_errors) * u.s
 
     name = observer['name']
-    point_sigma = {'sigma': sigma} if options['report_sigma'] else {}
+    # A sigma of zero is no uncertainty at all, which a solver rightly refuses to divide by: noiseless
+    # data goes without, and the solver estimates its scatter, which is then the arithmetic's
+    point_sigma = {'sigma': sigma} if options['report_sigma'] and sigma > 0 else {}
+    timing = {'time_sigma': jitter} if options['report_sigma'] and jitter > 0 else {}
     job = {
         'id': name,
         # As configured, not back out of EarthLocation, which hands them back a few ulps off
@@ -109,6 +122,7 @@ def observe(meteor, observer: dict, options: dict, rng: np.random.Generator) -> 
             'longitude': float(observer['location']['longitude']),
             'height': float(observer['location']['altitude']),
         },
+        **timing,
         'points': [
             {'time': iso(t), 'altitude': float(alt), 'azimuth': float(az), 'magnitude': float(mag)} | point_sigma
             for t, alt, az, mag in zip(reported, noisy_altitude, noisy_azimuth, noisy_magnitude, strict=True)
@@ -118,6 +132,8 @@ def observe(meteor, observer: dict, options: dict, rng: np.random.Generator) -> 
     truth = {
         'id': name,
         'clock_offset': offset,
+        'clock_rate': rate,
+        'jitter': jitter,
         'fps': fps,
         'points': [
             {
