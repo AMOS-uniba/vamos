@@ -18,7 +18,7 @@ jobs:
   check:
     runs-on: ubuntu-latest
 
-    # demeteor and sova come from checkouts beside this one, as on a development machine (pyproject.toml's
+    # demeteor and valdo come from checkouts beside this one, as on a development machine (pyproject.toml's
     # [tool.uv.sources]), so both go into the workspace and everything runs from vamos/.
     defaults:
       run:
@@ -34,12 +34,12 @@ jobs:
           repository: AMOS-uniba/demeteor
           path: demeteor
 
-      # sova likewise (pyproject.toml). Its repository is to be created as AMOS-uniba/sova; until it
+      # valdo likewise (pyproject.toml). Its repository is to be created as AMOS-uniba/valdo; until it
       # exists this step fails, and with it the run.
       - uses: actions/checkout@v7
         with:
-          repository: AMOS-uniba/sova
-          path: sova
+          repository: AMOS-uniba/valdo
+          path: valdo
 
       # film.py writes its videos with FFmpeg; without it those tests are skipped, not passed
       - name: FFmpeg

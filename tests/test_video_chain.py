@@ -1,6 +1,6 @@
 """
 The whole chain, with nothing simulated but the sky: a meteor filmed by three cameras (film.py), found
-in each video by sova, each camera's stored plate refined against the stars sova measured in that
+in each video by valdo, each camera's stored plate refined against the stars valdo measured in that
 video (demeteor.fitting, as the AMOS server does it), the meteor reduced through it, and its trajectory
 solved (demeteor.trajectory) -- against the flight it was filmed from.
 
@@ -18,8 +18,8 @@ import pytest
 import yaml
 from demeteor.fitting import fit
 from demeteor.trajectory import solve
-from sova.pipeline import Pipeline
-from sova.video import open_video
+from valdo.pipeline import Pipeline
+from valdo.video import open_video
 
 import plates
 from film import film
@@ -35,7 +35,7 @@ pytestmark = pytest.mark.skipif(__import__('shutil').which('ffmpeg') is None, re
 
 
 def reduce(observer: dict, video, truth: dict, rng) -> tuple[dict, dict]:
-    """ sova's document, and the reduction of it through a plate fitted to its own stars """
+    """ valdo's document, and the reduction of it through a plate fitted to its own stars """
     start = datetime.datetime.fromisoformat(truth['video']['start'])
     found = Pipeline().run(open_video(video), start, truth['video']['exposure_offset'])
     pixel, cx, cy = truth['pixel'], truth['centre']['x'], truth['centre']['y']
@@ -83,7 +83,7 @@ def chain(tmp_path_factory):
     return details, result
 
 
-def test_sova_finds_the_meteor_and_nothing_else(chain):
+def test_valdo_finds_the_meteor_and_nothing_else(chain):
     details, _ = chain
     for name, (truth, found, _) in details.items():
         assert found.warnings == [], name

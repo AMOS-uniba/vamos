@@ -20,7 +20,7 @@ Two files come out:
                                 size, and the flight -- enough to go on from a detector's output to a
                                 plate fit and a trajectory, and hold the end against the start
 
-**Pixel coordinates in the truth are sova's** (and the amos-identification/1 format's): x right, y up
+**Pixel coordinates in the truth are valdo's** (and the amos-identification/1 format's): x right, y up
 from the bottom edge, pixel (i, j) covering [i, i+1) x [j, j+1). Scene works with pixel centres at
 integers, so a Scene position plus a half is a truth position. The video stores the top row first.
 
@@ -76,7 +76,7 @@ def scaled(plate: dict, height: int, horizon: float) -> tuple:
 
 
 def to_pixels(projection, scaler, altitude, azimuth):
-    """ Apparent degrees to truth pixels (sova's convention) """
+    """ Apparent degrees to truth pixels (valdo's convention) """
     mx, my = projection.invert(np.pi / 2 - np.radians(altitude), np.radians(azimuth))
     x, y = scaler.invert(mx, my)
     return x + 0.5, y + 0.5

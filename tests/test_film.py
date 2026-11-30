@@ -33,7 +33,7 @@ def filmed(tmp_path_factory):
 
 
 def test_a_point_lands_where_the_truth_says():
-    """ Scene's own flux, before any noise: its centroid is the truth position, in sova's convention """
+    """ Scene's own flux, before any noise: its centroid is the truth position, in valdo's convention """
     plate = plates.DEFAULT_PLATE | {'a0': 40.0}
     projection, pixel = scaled(plate, 120, 0.96)
     scaler = ScalingShifter(x0=79.5, y0=59.5, xs=pixel, ys=pixel)

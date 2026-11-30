@@ -774,31 +774,6 @@ wheels = [
 ]
 
 [[package]]
-name = "sova"
-version = "0.1.0"
-source = { editable = "../sova" }
-dependencies = [
-    { name = "av" },
-    { name = "numpy" },
-    { name = "pyyaml" },
-    { name = "scipy" },
-]
-
-[package.metadata]
-requires-dist = [
-    { name = "av", specifier = ">=14" },
-    { name = "numpy", specifier = ">=2.2" },
-    { name = "pyyaml", specifier = ">=6.0.2" },
-    { name = "scipy", specifier = ">=1.15" },
-]
-
-[package.metadata.requires-dev]
-dev = [
-    { name = "pytest", specifier = ">=9" },
-    { name = "ruff", specifier = ">=0.14" },
-]
-
-[[package]]
 name = "stack-data"
 version = "0.6.3"
 source = { registry = "https://pypi.org/simple" }
@@ -831,6 +806,31 @@ wheels = [
 ]
 
 [[package]]
+name = "valdo"
+version = "0.1.0"
+source = { editable = "../valdo" }
+dependencies = [
+    { name = "av" },
+    { name = "numpy" },
+    { name = "pyyaml" },
+    { name = "scipy" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "av", specifier = ">=14" },
+    { name = "numpy", specifier = ">=2.2" },
+    { name = "pyyaml", specifier = ">=6.0.2" },
+    { name = "scipy", specifier = ">=1.15" },
+]
+
+[package.metadata.requires-dev]
+dev = [
+    { name = "pytest", specifier = ">=9" },
+    { name = "ruff", specifier = ">=0.14" },
+]
+
+[[package]]
 name = "vamos"
 version = "0.1.0"
 source = { virtual = "." }
@@ -848,7 +848,7 @@ dependencies = [
     { name = "pyyaml" },
     { name = "scalyca" },
     { name = "scipy" },
-    { name = "sova" },
+    { name = "valdo" },
 ]
 
 [package.dev-dependencies]
@@ -872,7 +872,7 @@ requires-dist = [
     { name = "pyyaml", specifier = ">=6.0.3" },
     { name = "scalyca", specifier = ">=0.2.7" },
     { name = "scipy", specifier = ">=1.18.0" },
-    { name = "sova", editable = "../sova" },
+    { name = "valdo", editable = "../valdo" },
 ]
 
 [package.metadata.requires-dev]
