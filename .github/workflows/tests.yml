@@ -18,12 +18,26 @@ jobs:
   check:
     runs-on: ubuntu-latest
 
+    # demeteor comes from a checkout beside this one, as on a development machine (pyproject.toml's
+    # [tool.uv.sources]), so both go into the workspace and everything runs from vamos/.
+    defaults:
+      run:
+        working-directory: vamos
+
     steps:
       - uses: actions/checkout@v7
+        with:
+          path: vamos
+
+      - uses: actions/checkout@v7
+        with:
+          repository: AMOS-uniba/demeteor
+          path: demeteor
 
       - uses: astral-sh/setup-uv@v10.0.1
         with:
           enable-cache: true
+          cache-dependency-glob: vamos/uv.lock
 
       # --locked fails on a lockfile that disagrees with pyproject.toml. uv fetches 3.14 itself.
       - name: Install the project

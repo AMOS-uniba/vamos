@@ -28,3 +28,10 @@ dev = [
 [tool.pytest.ini_options]
 # tests/ is a package, which is what puts the repository root on the path rather than tests/ itself
 testpaths = ["tests"]
+
+# demeteor from the working copy beside this one, not from PyPI: vamos generates the meteors that
+# demeteor's solver is tested against, so the two change together, and a release for every step
+# would be a round trip through PyPI for nothing. vamos is deployed nowhere, so nothing else sees
+# this. CI checks demeteor out at the same relative place.
+[tool.uv.sources]
+demeteor = { path = "../demeteor", editable = true }

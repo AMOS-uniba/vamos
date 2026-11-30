@@ -122,33 +122,40 @@ wheels = [
 
 [[package]]
 name = "demeteor"
-version = "0.2.4"
-source = { registry = "https://pypi.org/simple" }
+version = "0.3.1"
+source = { editable = "../demeteor" }
 dependencies = [
     { name = "astropy" },
+    { name = "demetria" },
     { name = "dotmap" },
     { name = "numpy" },
     { name = "pandas" },
     { name = "pyyaml" },
     { name = "scipy" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/a9/ea/5849dd4012fe0857841fc5310714e37ee24cedb1d1784b967a56bf55ae33/demeteor-0.2.4.tar.gz", hash = "sha256:b38d104f19c6f477b92b9cd4fe64c3fd11b16c2fb7c5718e4904fd9c073c448a", size = 125973, upload-time = "2026-08-25T13:09:48.306Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/97/36/38f6c63d67f7777701c077f8f364bf4740e475b09733667c0290fc0621fc/demeteor-0.2.4-py3-none-any.whl", hash = "sha256:ee58eac572456ff94abd8e8ff886a761112043b92fdc8f777b3696879e9e4c80", size = 132814, upload-time = "2026-08-25T13:09:47.127Z" },
+
+[package.metadata]
+requires-dist = [
+    { name = "astropy" },
+    { name = "demetria", specifier = ">=0.2.0" },
+    { name = "dotmap" },
+    { name = "numpy" },
+    { name = "pandas" },
+    { name = "pyyaml" },
+    { name = "scipy" },
 ]
 
 [[package]]
 name = "demetria"
-version = "0.1.0"
+version = "0.2.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "matplotlib" },
     { name = "numpy" },
     { name = "scipy" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/b0/f3/518ab7d55747f660de309cfce3026efa970b069657238c66ed099ac121e4/demetria-0.1.0.tar.gz", hash = "sha256:7ee47bf0bc6f554bd7d4bcefabadefeb3152405e75daf4fb67657a0a094970c0", size = 6179, upload-time = "2026-04-30T07:53:53.171Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/d3/48/236a5284f0a8c798d7ff2bcdc24f9924f7241264ac3cd07070babf68fa9c/demetria-0.2.0.tar.gz", hash = "sha256:c33768a12a0c9f74c46f9306ac8e27cb6c44bfbad05ad4cae98c732c0b7789e5", size = 11069, upload-time = "2026-08-25T15:37:07.844Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/11/45/6cd8694e65a482b536e95c8497682dda107808c774a4e0498758d5457383/demetria-0.1.0-py3-none-any.whl", hash = "sha256:84f764e00f28df37959c4a2c2f39ab4d0658ed2f01d3e0d0bb02ab7988ebe56a", size = 8951, upload-time = "2026-04-30T07:53:52.094Z" },
+    { url = "https://files.pythonhosted.org/packages/06/8a/738b0730c5515ec4d2138f7b89ebf980900cf3871cd70854e0858e947f57/demetria-0.2.0-py3-none-any.whl", hash = "sha256:7e03c6a3537656d40782c7475927116ce53314b74f745d508c9aeddb277ed67f", size = 15565, upload-time = "2026-08-25T15:37:06.576Z" },
 ]
 
 [[package]]
@@ -802,7 +809,7 @@ dev = [
 requires-dist = [
     { name = "argparsedirs", specifier = ">=0.2.1" },
     { name = "astropy", specifier = ">=8.0.1" },
-    { name = "demeteor", specifier = ">=0.2.4" },
+    { name = "demeteor", editable = "../demeteor" },
     { name = "demetria", specifier = ">=0.1.0" },
     { name = "dotmap", specifier = ">=1.3.30" },
     { name = "enschema", specifier = ">=0.1.5" },
