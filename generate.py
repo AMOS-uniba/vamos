@@ -144,11 +144,11 @@ def observe(meteor, observer: dict, options: dict, rng: np.random.Generator,
                 'latitude': float(g.lat.to_value(u.deg)), 'longitude': float(g.lon.to_value(u.deg)),
                 'height': float(g.height.to_value(u.m)),
                 'altitude': float(alt), 'azimuth': float(az), 'distance': float(d),
-                'magnitude': float(m),
+                'magnitude': float(m), 'speed': float(np.linalg.norm(v)), 'mass': float(mass),
             }
-            for t, p, g, alt, az, d, m in zip(times[visible], state.position[visible], true_positions,
-                                               altitude, azimuth, distance[visible], state.magnitude[visible],
-                                               strict=True)
+            for t, p, g, alt, az, d, m, v, mass in zip(times[visible], state.position[visible], true_positions,
+                                                        altitude, azimuth, distance[visible], state.magnitude[visible],
+                                                        state.velocity[visible], state.mass[visible], strict=True)
         ],
     }
     return job, truth

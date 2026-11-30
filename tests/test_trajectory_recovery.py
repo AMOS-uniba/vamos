@@ -17,6 +17,10 @@ demeteor.trajectory, compared with the truth they were made from.
 In 2 and 3 a single recovery says little; the sigmas are what a caller will judge a solution by, so
 those steps look at the pulls -- (solved - true) / sigma -- over many meteors, which should be N(0, 1).
 
+4. Deceleration  a meteoroid flown through the air by the single-body equations, which a constant
+                 speed cannot follow, solved with demeteor's 'ablation' model: the same equations,
+                 ASMODEUS's, fitted along the line.
+
 Next, once there is one: vamos to video, Kvant, the YAML, an Identification and a Reduction, with
 noise and compression in the video.
 """
@@ -299,4 +303,53 @@ class TestTimestampJitter:
             relative.append(solve_with(job)['speed']['value'] / truth['speed'] - 1)
         relative = np.array(relative)
         assert abs(relative.mean()) < 3 * relative.std() / math.sqrt(len(relative))
+
+
+def first_speed(result, truth):
+    """ The true speed at the earliest measured point, which is what the ablation model's speed is. """
+    points = [point for observer in truth['observers'] for point in observer['points']]
+    return min(points, key=lambda point: point['time'])['speed']
+
+
+class TestDeceleration:
+    """ 4. A meteoroid that slows down, and the model that knows it does. """
+
+    def test_without_noise_the_ablation_model_comes_back_to_the_metre(self):
+        job, truth = generate(ABLATING, TRUE_CLOCKS, EXACT, seed=1)
+        job['options']['model'] = 'ablation'
+        result = solve_with(job)
+        parameters = result['model']['parameters']
+        assert result['residuals']['rms_along'] < 5
+        assert result['speed']['value'] == pytest.approx(first_speed(result, truth), abs=1.0)
+        # One gram of density 1000, sphere: K = 1.21 / (1e-3^(1/3) 1000^(2/3)); sigma = 0.5 / (2 * 8e6)
+        assert parameters['k'] == pytest.approx(1.21 / (0.1 * 100), rel=0.01)
+        assert parameters['sigma'] == pytest.approx(0.5 / 16e6, rel=0.01)
+
+    def test_the_constant_speed_cannot(self):
+        job, truth = generate(ABLATING, TRUE_CLOCKS, EXACT, seed=1)
+        result = solve_with(job)
+        assert result['residuals']['rms_along'] > 100
+        assert result['speed']['value'] < first_speed(result, truth) - 100
+
+    def test_with_noise_and_clocks_the_entry_speed_is_within_its_sigma(self):
+        pulls = []
+        for seed in range(12):
+            job, truth = generate(ABLATING, OFF_CLOCKS, {'fps': 15}, seed=seed)
+            job['options']['model'] = 'ablation'
+            result = solve_with(job)
+            pulls.append((result['speed']['value'] - first_speed(result, truth)) / result['speed']['sigma'])
+        pulls = np.array(pulls)
+        assert np.all(np.abs(pulls) < 4)
+        assert 0.4 < pulls.std() < 1.8
+
+    def test_resampling_follows_the_flight(self):
+        job, truth = generate(ABLATING, TRUE_CLOCKS, EXACT, seed=1)
+        job['options']['model'] = 'ablation'
+        result = solve_with(job)
+        epoch = datetime.datetime.fromisoformat(result['epoch'])
+        points = [point for observer in truth['observers'] for point in observer['points']]
+        seconds = [(datetime.datetime.fromisoformat(point['time']) - epoch).total_seconds() for point in points]
+        positions = __import__('demeteor.trajectory', fromlist=['resample']).resample(result, seconds)
+        errors = [math.dist(position, vector(point)) for position, point in zip(positions, points, strict=True)]
+        assert max(errors) < 30
 
