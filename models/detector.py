@@ -19,6 +19,11 @@ The stages, in the order the photons meet them:
   5. read noise -- Gaussian, and the one term that does not care how long the shutter was open
   6. bias, then the full well, then quantisation to the output depth
 
+Stages 1-4 happen on the photocathode, so only inside the tube's circle (`tube`, as a fraction of
+half the frame's height, or None for the whole frame): beyond it the camera behind the intensifier
+sees nothing at all, and its corners hold only stages 5 and 6 -- a pedestal with the camera's own
+read noise, and none of the intensifier's amplified dark specks, which used to be drawn there too.
+
 The full well is what makes bright stars bloom, and it earns `Scene.intensity_to_sigma` its
 retirement: a flat-topped core is a clipped core, not a wider Gaussian.
 """
@@ -37,7 +42,7 @@ HC = 1.98644586e-16
 DEFAULTS = dict(
     aperture=4.3, qe=0.20, wavelength=550.0,
     exposure=0.04, dark=5.0, read_noise=200.0, bias=500.0, full_well=128000.0, bits=8,
-    gain=10000.0, excess_noise=2.0, glow=0.0, glow_radius=70.0,
+    gain=10000.0, excess_noise=2.0, glow=0.0, glow_radius=70.0, tube=None,
     # Only read when `gain: auto`: what the loop aims for, measured at a high percentile of the
     # frame so that a bright rim sets it and a handful of saturated stars do not, and the range a
     # tube can actually be driven over.
@@ -143,6 +148,15 @@ class Detector:
         cx, cy = (xc.shape[1] - 1) / 2.0, (xc.shape[0] - 1) / 2.0
         return np.exp(-((xc - cx) ** 2 + (ys_shape - cy) ** 2) / (2.0 * self.glow_radius ** 2))
 
+    def photocathode(self, xs: ArrayLike, ys: ArrayLike) -> ArrayLike:
+        """ 1 where a pixel looks at the tube's output screen, 0 beyond its circle """
+        xs, ys = np.asarray(xs, dtype=float), np.asarray(ys, dtype=float)
+        if self.tube is None:
+            return np.ones(xs.shape)
+        cx, cy = (xs.shape[1] - 1) / 2.0, (xs.shape[0] - 1) / 2.0
+        radius = float(self.tube) * xs.shape[0] / 2.0
+        return ((xs - cx) ** 2 + (ys - cy) ** 2 <= radius ** 2).astype(float)
+
     def readout(self, flux: ArrayLike, xs: ArrayLike, ys: ArrayLike) -> ArrayLike:
         """
         A frame's worth of flux, in W/m2 per pixel, through the whole chain to output counts.
@@ -154,6 +168,7 @@ class Detector:
         # One Poisson draw for everything that arrives as independent events: the star light, the
         # thermal electrons of the sensor and the intensifier's own thermionic haze.
         electrons = np.random.poisson(signal + dark + haze).astype(float)
+        electrons *= self.photocathode(xs, ys)
 
         # The intensifier multiplies, and its variance exceeds Poisson's by the excess noise factor.
         # Adding the missing variance as a Gaussian is the standard cheap stand-in for the gamma

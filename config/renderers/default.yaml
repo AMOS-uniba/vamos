@@ -27,8 +27,11 @@ detector:
   # and why they matter so little. This is the point of an intensifier: one photoelectron leaves the
   # readout far above its noise, so the frame is photon-starved rather than read-noise limited.
   dark: 5                   # [e-/s/pixel] at the photocathode
-  read_noise: 200           # [e- rms] at the output
-  bias: 500                 # [e-] at the output, the pedestal a readout sits on
+  # The camera behind the tube: its black level and read noise, all that its corners show. 500 e- is
+  # one count, so these are 16 and 1.5 counts -- what an 8-bit video digitised from an analogue
+  # camera typically sits on. PLACEHOLDERS until measured in the corners of a real AMOS frame.
+  read_noise: 750           # [e- rms] at the output
+  bias: 8000                # [e-] at the output, the pedestal a readout sits on
   full_well: 128000         # [e-] at the output: about thirteen photoelectrons, so it saturates easily
   bits: 8                   # Output depth; the video and Kvant both want 8
   # The AMOS intensifier: a multiplicative stage with noise of its own. `gain` multiplies the signal,
@@ -51,6 +54,9 @@ detector:
     excess_noise: 2.0
     glow: 60                # [e-/s/pixel] at the photocathode, at the centre of the field
     glow_radius: 100        # [pixels]
+    # The photocathode's circle, as a fraction of half the frame's height: the sky's horizon falls at
+    # 0.96 (film.py), the tube's edge a little beyond. Outside it, only the camera's readout.
+    tube: 1.0
 
 # How a point source lands on the sensor: the full width at half maximum in the middle of the field
 # and at the edge of the circle, in pixels, interpolated linearly in radius. At these field angles a

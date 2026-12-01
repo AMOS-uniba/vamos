@@ -159,3 +159,29 @@ class TestAutomaticGain:
             counts = d.readout(np.full(SHAPE, flux), xs, ys)
             assert (counts >= d.saturation).mean() < 0.02
             assert np.median(counts) > 5
+
+
+class TestTube:
+    """ The intensifier's light is a circle; the camera behind it reads out the whole rectangle """
+    def test_beyond_the_tube_there_is_only_the_camera(self):
+        # A bright dark rate, so that on the photocathode every pixel has a speck or several
+        d, xs, ys = frame(dark=500.0, bias=8000.0, read_noise=750.0, tube=1.0)
+        counts = d.readout(np.zeros(SHAPE), xs, ys)
+        outside = d.photocathode(xs, ys) == 0
+        assert outside.sum() > 0.1 * outside.size
+        assert counts[outside].mean() == pytest.approx(16 - 0.5, abs=0.1)    # floor, so half a count low
+        assert counts[outside].std() == pytest.approx(1.5, abs=0.15)
+        assert counts[outside].max() < 16 + 8, "no amplified specks"
+        assert counts[~outside].mean() > 16 + 5
+
+    def test_without_a_tube_it_is_the_whole_frame(self):
+        d, xs, ys = frame()
+        assert d.photocathode(xs, ys).all()
+
+    def test_the_renderer_s_camera_has_one(self):
+        import yaml
+        renderer = yaml.safe_load(open('config/renderers/default.yaml'))
+        d = Detector(optics=renderer['optics'], detector=renderer['detector'])
+        xs, ys = np.meshgrid(np.arange(1600), np.arange(1200))
+        inside = d.photocathode(xs, ys)
+        assert inside[600, 800] == 1 and inside[0, 0] == 0
