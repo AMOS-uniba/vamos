@@ -25,7 +25,8 @@ from the bottom edge, pixel (i, j) covering [i, i+1) x [j, j+1). Scene works wit
 integers, so a Scene position plus a half is a truth position. The video stores the top row first.
 
 The plate's scale is chosen so that its horizon falls at `horizon` of half the frame's height, as on
-an AMOS camera; `pixel` in the truth is that size in millimetres, and the sensor's centre is at
+an AMOS camera -- unless the observer gives its real plate with its `pixel` size, as fitted to a
+station's stars; `pixel` in the truth is that size in millimetres, and the sensor's centre is at
 (width/2, height/2) in truth pixels -- what a plate fit's ScalingShifter needs.
 
 Reproducible: every frame's noise is drawn from a generator seeded from `seed` and its own index.
@@ -94,7 +95,11 @@ def film(meteor_config: dict, observer: dict, renderer: dict, video_path, truth_
     location = location_of(observer)
     rng = np.random.default_rng(seed)
     plate = plates.true_plate(observer, rng)
-    projection, pixel = scaled(plate, height, options['horizon'])
+    if 'pixel' in observer:
+        # A real camera's plate, fitted at its own pixel size [mm]: taken as it is, not rescaled
+        projection, pixel = plate_from_degrees(plate), float(observer['pixel'])
+    else:
+        projection, pixel = scaled(plate, height, options['horizon'])
     # Scene's pixel centres are at integers, so the sensor's centre is at (width - 1) / 2 there,
     # which is width / 2 in truth pixels
     scaler = ScalingShifter(x0=(width - 1) / 2, y0=(height - 1) / 2, xs=pixel, ys=pixel)

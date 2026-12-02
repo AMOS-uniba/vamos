@@ -96,3 +96,16 @@ def test_every_measured_moment_is_the_middle_of_an_exposure(filmed):
     assert truth['video']['exposure_offset'] == pytest.approx(truth['video']['exposure'] / 2)
     first = truth['frames'][0]
     assert first['start']['x'] != first['end']['x'] or first['start']['y'] != first['end']['y']
+
+
+def test_a_real_plate_is_filmed_at_its_own_pixel(tmp_path):
+    """
+    An observer that gives its fitted plate and its pixel size is filmed through them as they are -- the
+    synthetic meteor then lands where the real one did -- not rescaled to put a horizon anywhere
+    """
+    observer = yaml.safe_load(open('config/observers/lp.yaml'))
+    meteor = yaml.safe_load(open('config/meteors/canary-leonid.yaml'))
+    _, truth = film(meteor, observer, RENDERER, tmp_path / 'lp.avi', tmp_path / 'lp.yaml',
+                    {'width': 160, 'height': 120, 'seed': 3, 'padding': (0.0, 0.0)})
+    assert truth['pixel'] == observer['pixel']
+    assert truth['plate'] == pytest.approx(observer['plate'])

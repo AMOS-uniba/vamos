@@ -1,0 +1,22 @@
+# AMOS-TE, Teide: the plate refitted to valdo's 335 stars on the night of
+# 2026-11-18 (0.078 deg RMS), degrees, at its real pixel size in millimetres.
+# altitude is above the WGS84 ellipsoid.
+name: TE
+location:
+  latitude: 28.300696
+  longitude: -16.51212
+  altitude: 2468.6674
+pixel: 0.0044
+plate:
+  x0: -0.04034522
+  y0: 0.05399221
+  a0: 90.05831578
+  a: 0.00668063
+  f: 334.32265036
+  v: 0.55321658
+  s: -0.8371957
+  d: 0.07925412
+  p: -0.0265372
+  q: 0.00638809
+  epsilon: 1.16098592
+  e: 225.07066135

@@ -1,0 +1,22 @@
+# AMOS-LP, La Palma: the plate refitted to valdo's 383 stars on the night of
+# 2026-11-18 (0.067 deg RMS), degrees, at its real pixel size in millimetres.
+# altitude is above the WGS84 ellipsoid.
+name: LP
+location:
+  latitude: 28.76389
+  longitude: -17.89384
+  altitude: 2201.8287
+pixel: 0.00442685
+plate:
+  x0: 0.11857234
+  y0: 0.26711082
+  a0: 84.25809731
+  a: 0.00385658
+  f: 131.26042589
+  v: 0.49635115
+  s: -0.26725012
+  d: 0.09736073
+  p: -0.00554057
+  q: -2.21757596
+  epsilon: 0.27328248
+  e: 314.4448853

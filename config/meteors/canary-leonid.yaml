@@ -1,0 +1,45 @@
+# A Leonid superbolide over La Palma, 2026-11-18 05:54:35 UTC, as LP and TE recorded it: the straight line
+# valdo's points and refitted plates solved to (73.6 km/s, radiant RA 153.5 Dec +22.3, 206 -> 96 km), and
+# LP's light curve: valdo's head flux while unsaturated (through the rendered camera's zero point and the
+# stars' real/synthetic ratio), then Kvant's magnitude steps once the head saturates, made absolute with the
+# range from LP. Kvant's own magnitudes (LP's stored plate) put the early meteor 3-5 mag too bright.
+# What it does not have: the flare's light over the whole sky. time is UTC.
+model: linear
+time: '2026-11-18T05:54:34.936'
+location: {latitude: 28.76071779429745, longitude: -17.809729465185796, altitude: 209092.48268087776}
+velocity: {x: -67522.70091298109, y: -9458.187097886002, z: -27834.406910211455}
+mass: 1.0
+light_curve:
+- [0.05, 4.66]
+- [0.1, 1.66]
+- [0.15, 1.96]
+- [0.25, 1.6]
+- [0.3, 1.68]
+- [0.35, 1.84]
+- [0.4, 1.46]
+- [0.45, 1.01]
+- [0.5, 0.66]
+- [0.55, 0.54]
+- [0.6, 0.38]
+- [0.65, -0.02]
+- [0.7, -0.4]
+- [0.75, -0.74]
+- [0.8, -1.74]
+- [0.85, -2.7]
+- [0.9, -1.93]
+- [0.95, -2.7]
+- [1.0, -2.7]
+- [1.05, -3.08]
+- [1.1, -2.93]
+- [1.15, -2.97]
+- [1.2, -2.7]
+- [1.25, -2.8]
+- [1.3, -3.11]
+- [1.35, -3.54]
+- [1.4, -4.43]
+- [1.45, -5.4]
+- [1.5, -6.33]
+- [1.55, -6.96]
+- [1.6, -7.35]
+- [1.65, -7.8]
+- [1.7, -2.8]

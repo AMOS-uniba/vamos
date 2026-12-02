@@ -14,7 +14,7 @@ them inside its loop.
                 (demeteor.physics.atmosphere.us1976_density)
 
 The config is the one vamos meteors have always had (`location`, `velocity` as ITRS x/y/z, `mass`,
-`time`, optionally `magnitude`), plus `model`, which defaults to `linear`, and whatever that model
+`time`, optionally `magnitude` or a `light_curve` of [seconds, absolute magnitude]), plus `model`, which defaults to `linear`, and whatever that model
 needs. `location.altitude` is a height above the WGS84 ellipsoid, as EarthLocation takes it.
 """
 import abc
@@ -83,7 +83,9 @@ class Flight(abc.ABC):
         """ The state at these seconds after the epoch. """
 
     def duration(self) -> float:
-        """ How long the meteor shines, in seconds after the epoch. """
+        """ How long the meteor shines, in seconds after the epoch: to its light curve's end, if it has one. """
+        if self.config.get('light_curve'):
+            return float(self.config['light_curve'][-1][0])
         return float(self.config.get('duration', 2.0))
 
 
@@ -94,6 +96,15 @@ class ShapedLight:
     the configured absolute magnitude.
     """
     def light(self, seconds) -> np.ndarray:
+        curve = self.config.get('light_curve')
+        if curve:
+            # A measured light curve, as [seconds, absolute magnitude] pairs: interpolated in
+            # magnitude, dark before the first and after the last -- a real fireball's brightening
+            # and flare, which no smooth shape gives
+            times, magnitudes = np.array(curve, dtype=float).T
+            seconds = np.asarray(seconds, dtype=float)
+            power = power_from_magnitude(np.interp(seconds, times, magnitudes))
+            return np.where((seconds >= times[0]) & (seconds <= times[-1]), power, 0.0)
         tau = np.clip(np.asarray(seconds, dtype=float) / self.duration(), 0.0, 1.0)
         shape = (1 - tau) ** 3 * tau ** 5
         peak = (3 / 8) ** 3 * (5 / 8) ** 5

@@ -140,3 +140,13 @@ def test_a_pinned_luminous_efficiency_is_used():
     lost = -np.gradient(state.mass, seconds)
     speed = np.linalg.norm(state.velocity, axis=1)
     np.testing.assert_allclose(state.power[5:-5], (0.01 * speed ** 2 / 2 * lost)[5:-5], rtol=0.05)
+
+
+def test_a_light_curve_is_followed_and_dark_outside_it():
+    """ A measured fireball's brightening and flare, as [seconds, absolute magnitude]: no smooth shape gives one """
+    curve = [[0.1, 2.0], [0.5, -2.0], [0.9, -8.0], [1.0, 0.0]]
+    meteor = LinearFlight(CONFIG | {'light_curve': curve})
+    state = meteor.at(np.array([0.05, 0.1, 0.3, 0.7, 0.9, 1.05]))
+    assert state.magnitude[1:5] == pytest.approx([2.0, 0.0, -5.0, -8.0], abs=1e-9)
+    assert np.isinf(state.magnitude[0]) and np.isinf(state.magnitude[5])
+    assert meteor.duration() == pytest.approx(1.0)
