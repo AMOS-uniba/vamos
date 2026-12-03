@@ -437,11 +437,15 @@ class Scene:
         weights = ((1.0 - lingering) * inside + lingering * kernel) \
             * (step / exposure).to_value(u.dimensionless_unscaled)
         for fragment in fragments:
-            for offset, weight in zip(times, weights):
-                if weight <= 0:
-                    continue
-                alt, az, inten = fragment.at_time(self.time + offset)
-                self.add_points(alt, az, inten * weight)
+            pieces = [(alt, az, inten * weight)
+                      for (alt, az, inten), weight in ((fragment.at_time(self.time + offset), weight)
+                                                       for offset, weight in zip(times, weights) if weight > 0)]
+            # Whether the wing shows is a question about the whole of this frame's light, not about
+            # any one piece of it: a faint meteor's wing is folded into its core as a faint star's is
+            total = sum(float(np.sum(u.Quantity(inten).to_value(u.W / u.m ** 2))) for _, _, inten in pieces)
+            together = self.halo_truncation(total, capped=False) > 0
+            for alt, az, inten in pieces:
+                self.add_points(alt, az, inten, pieces=together)
 
     @staticmethod
     def vmag_to_intensity(vmag: ArrayLike) -> u.Quantity[u.W / u.m ** 2]:
@@ -555,7 +559,8 @@ class Scene:
                    alt: ArrayLike,
                    az: ArrayLike,
                    intensities: ArrayLike,
-                   halo: bool = True) -> None:
+                   halo: bool = True,
+                   pieces: bool = False) -> None:
         """
         Add a collection of point sources (defined by `alt`, `az`) to the scene.
 
@@ -563,6 +568,11 @@ class Scene:
         that will add its halo once -- see add_moon. A halo belongs to the whole of an object's light,
         and cutting it into five hundred pieces truncates every piece early: the Moon's glow reached
         64 px that way, against the three hundred its own brightness asks for.
+
+        `pieces=True` is for points that are pieces of one object too, but each drawn with its own
+        core -- the meteor's sub-exposures and wake. Their wings all go to the frame-wide halo,
+        which adds them up exactly. Each in a patch of its own, the patch was cut where that piece's
+        wing fell below a step, and fifty overlapping cuts drew a square around a fireball's bloom.
         """
         assert alt.shape == az.shape == intensities.shape, \
             f"Coordinates and intensities have a wrong shape: {alt.shape=}, {az.shape=}, {intensities.shape=}"
@@ -585,7 +595,8 @@ class Scene:
         for xi, yi, ii, si in zip(nx, ny, intensities, sigmas):
             # A wing that would reach past `halo_max` is drawn over the whole frame instead, and
             # this source's patch keeps its core alone
-            wide = halo and self.halo_fraction > 0 and self.halo_truncation(ii, capped=False) > self.halo_max
+            wide = halo and self.halo_fraction > 0 \
+                and (pieces or self.halo_truncation(ii, capped=False) > self.halo_max)
             if wide:
                 self.deposit_halo(float(xi), float(yi), ii * self.halo_fraction)
             rad = int(np.ceil(max(self.truncation(ii, si),

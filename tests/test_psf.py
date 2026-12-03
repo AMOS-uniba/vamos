@@ -318,6 +318,31 @@ class TestABrightBloom:
         s, data, cy, cx, flux = self.bright()
         assert flux * (1 - s.halo_fraction) < data.sum() < flux
 
+    def test_nor_when_the_meteor_is_drawn_in_pieces(self):
+        """
+        A meteor is drawn as dozens of pieces -- the sub-exposures and the wake's emission times --
+        and none of them alone is bright enough for a wing past `halo_max`. Each used to get its
+        own square patch, cut where its own wing fell below a step, and the cuts of fifty
+        overlapping patches added up to a visible square around the -10.8 mag bloom on LP. A
+        stationary one has to look exactly like the same light drawn at once.
+        """
+        from effects import brightness
+        flux = float(brightness.flux_from_magnitude(-10.8))
+        times = WHEN + np.arange(-20, 21) * 0.05 * u.s
+        n = times.size
+        fragment = SkyPointSource(Angle(np.full(n, 89.9) * u.deg), Angle(np.zeros(n) * u.deg),
+                                  Quantity(np.full(n, 1e5), u.m), Quantity(np.full(n, flux), u.W / u.m ** 2),
+                                  times)
+        s = scene(psf={'fwhm_centre': 1.8, 'fwhm_edge': 2.2, 'halo_fraction': 0.03, 'halo_fwhm': 12.0,
+                       'halo_beta': 1.8, 'halo_max': 200})
+        s.add_fragments([fragment], exposure=0.05 * u.s, subsamples=50)
+        data = s.data
+        _, whole, cy, cx, _ = self.bright()
+        for r in (20, 40, 70, 100, 150, 250):
+            d = int(round(r / np.sqrt(2)))
+            for y, x in ((cy, cx + r), (cy - r, cx), (cy + d, cx - d)):
+                assert data[y, x] == pytest.approx(whole[y, x], rel=0.01, abs=0), f"at {y - cy}, {x - cx}"
+
 
 class TestTheMoonsShape:
     """
