@@ -1,0 +1,16 @@
+# A synthetic bolide for an end-to-end test: 1 kg at 50 km/s, 1000 kg m-3, entering at 45 degrees and
+# heading due south, its brightest point over the midpoint of AMOS-LP and AMOS-TE, on the night of
+# the 2026-11-18 Leonid so the sky and the plates are the same. Single-body ablation in the 1976
+# standard atmosphere (models/flight.py, AblationFlight). time is UTC.
+model: ablation
+time: '2026-11-18T05:54:35.000'
+mass: 1.0
+density: 1000.0
+location:
+  latitude: 30.174420647996353
+  longitude: -17.201455069239785
+  altitude: 250000.0
+velocity:
+  x: -12221.60941900485
+  y: 3783.56020912219
+  z: -48335.462502734365

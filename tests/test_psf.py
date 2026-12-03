@@ -283,6 +283,42 @@ class TestHowFarASourceIsDrawn:
                                              rel=2e-3)
 
 
+class TestABrightBloom:
+    """
+    The wing of a bright source is round and fades out smoothly, however far it reaches. It used to
+    be drawn into a patch of +-`halo_max` pixels: the bloom of a -10.8 mag fireball came out as a
+    lighter square 400 px across with a hard edge, and the light past it squeezed back inside.
+    """
+    @staticmethod
+    def bright():
+        from effects import brightness
+        s = scene(psf={'fwhm_centre': 1.8, 'fwhm_edge': 2.2, 'halo_fraction': 0.03, 'halo_fwhm': 12.0,
+                       'halo_beta': 1.8, 'halo_max': 200})
+        flux = float(brightness.flux_from_magnitude(-10.8))
+        s.add_points(*TestHowFarASourceIsDrawn.source_at(89.9, 0.0, flux))
+        data = s.data
+        cy, cx = np.unravel_index(np.argmax(data), data.shape)
+        return s, data, int(cy), int(cx), flux
+
+    def test_it_is_round(self):
+        s, data, cy, cx, _ = self.bright()
+        straight = np.mean([data[cy, cx + 300], data[cy, cx - 300], data[cy + 300, cx], data[cy - 300, cx]])
+        d = int(round(300 / np.sqrt(2)))
+        diagonal = np.mean([data[cy + d, cx + d], data[cy - d, cx - d], data[cy + d, cx - d], data[cy - d, cx + d]])
+        assert straight > 0
+        assert diagonal == pytest.approx(straight, rel=0.02, abs=0)
+
+    def test_it_does_not_stop_where_a_patch_would(self):
+        s, data, cy, cx, flux = self.bright()
+        for r in (190, 199, 201, 210, 400):
+            expected = s.halo_profile(r) * flux * s.halo_fraction
+            assert data[cy, cx + r] == pytest.approx(expected, rel=0.02, abs=0), f"at {r} px"
+
+    def test_and_the_light_is_conserved_but_for_what_falls_off_the_frame(self):
+        s, data, cy, cx, flux = self.bright()
+        assert flux * (1 - s.halo_fraction) < data.sum() < flux
+
+
 class TestTheMoonsShape:
     """
     The phase is in the shape as well as in the brightness, which needs the terminator and the

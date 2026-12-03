@@ -7,6 +7,7 @@ from demeteor.catalogue import Catalogue
 from demeteor.projections.shifters import ScalingShifter
 from numpy.typing import ArrayLike
 from PIL import Image
+from scipy import fft
 from scipy.special import erf
 
 import astropy.units as u
@@ -26,6 +27,10 @@ u.ms = u.m / u.s
 #: The Moon's radius in metres, which with its distance gives the angular size astropy does not
 #: hand over directly.
 MOON_RADIUS = 1737_400.0
+
+#: The halo's kernel, Fourier-transformed, by (rows, columns, alpha, beta): the same for every frame
+#: of a video, and the transform is most of the cost of drawing a bright source's wing.
+_HALO_SPECTRA: dict = {}
 
 
 class Scene:
@@ -59,7 +64,13 @@ class Scene:
         self.halo_beta = psf.get('halo_beta', 1.8)
         self.halo_alpha = (psf.get('halo_fwhm', 12.0)
                            / (2.0 * np.sqrt(2.0 ** (1.0 / self.halo_beta) - 1.0)))
+        #: How far a halo is drawn around its own source. A source whose wing would still light a
+        #: pixel further out than this has its wing drawn over the whole frame instead, by convolution
+        #: (see `halo_light`), so no bright source's bloom ever ends at an edge.
         self.halo_max = psf.get('halo_max', 200.0)
+        #: The wing light of bright sources, waiting to be spread over the frame: a flux per pixel at
+        #: where each source is. Applied when `data` is next read.
+        self._halo_sources = None
         self.subsamples = int(subsamples)
         #: The trail behind a meteor: what fraction of the light lingers rather than leaving with the
         #: meteoroid, and how long that takes to fade. Physically the meteor's property and not the
@@ -82,11 +93,15 @@ class Scene:
 
     @property
     def data(self):
+        if self._halo_sources is not None:
+            self._data = self._data + self.halo_light(self._halo_sources)
+            self._halo_sources = None
         return self._data
 
     @data.setter
     def data(self, new_data):
         self._data = new_data
+        self._halo_sources = None
 
     def build(self, fragments: list[SkyPointSource]):
         """
@@ -298,12 +313,15 @@ class Scene:
         is for an object sampled into many points, where the wing has to be added whole.
         """
         value = float(u.Quantity(flux).to_value(u.W / u.m ** 2))
-        reach = self.halo_truncation(value)
+        reach = self.halo_truncation(value, capped=False)
         if reach <= 0:
             return
 
         mx, my = self.projection.invert(np.pi / 2 - alt.to(u.rad).value, az.to(u.rad).value)
         x, y = self.scaler.invert(mx, my)
+        if reach > self.halo_max:
+            self.deposit_halo(float(x), float(y), value * self.halo_fraction)
+            return
         rad = int(np.ceil(reach) + 1)
         xmin, xmax = max(0, int(x) - rad), min(self.xres, int(x) + rad + 1)
         ymin, ymax = max(0, int(y) - rad), min(self.yres, int(y) + rad + 1)
@@ -311,8 +329,42 @@ class Scene:
             return
 
         yy, xx = np.mgrid[ymin:ymax, xmin:xmax]
-        self.data[ymin:ymax, xmin:xmax] += (self.halo_profile(np.hypot(xx - x, yy - y))
-                                           * value * self.halo_fraction)
+        self._data[ymin:ymax, xmin:xmax] += (self.halo_profile(np.hypot(xx - x, yy - y))
+                                            * value * self.halo_fraction)
+
+    def deposit_halo(self, x: float, y: float, flux: float) -> None:
+        """ A bright source's wing light, `flux`, put down at (x, y) to be spread by `halo_light` """
+        if self._halo_sources is None:
+            self._halo_sources = np.zeros_like(self._data)
+        x0, y0 = int(np.floor(x)), int(np.floor(y))
+        fx, fy = x - x0, y - y0
+        for dx, dy, weight in ((0, 0, (1 - fx) * (1 - fy)), (1, 0, fx * (1 - fy)),
+                               (0, 1, (1 - fx) * fy), (1, 1, fx * fy)):
+            if 0 <= x0 + dx < self.xres and 0 <= y0 + dy < self.yres:
+                self._halo_sources[y0 + dy, x0 + dx] += flux * weight
+
+    def halo_light(self, sources: np.ndarray) -> np.ndarray:
+        """
+        The wings of the bright sources over the whole frame: `sources` convolved with the halo.
+
+        A Moffat wing has no natural end, and a bright one is still well above a count where any
+        patch around it stops -- which drew the bloom of a -10 mag fireball as a lighter square 400 px
+        across with a hard edge, the patch, with all the light past it squeezed back inside. The
+        halo is the same shape everywhere on the frame, so the wing is a convolution, and by FFT it
+        costs one transform a frame wherever the sources are and however many there are. The kernel
+        reaches across the whole frame in every direction, so nothing is cut but what falls off the
+        sensor, which is lost as it would be.
+        """
+        rows, columns = sources.shape
+        key = (rows, columns, self.halo_alpha, self.halo_beta)
+        if key not in _HALO_SPECTRA:
+            dy = np.fft.fftfreq(2 * rows, 1.0 / (2 * rows))
+            dx = np.fft.fftfreq(2 * columns, 1.0 / (2 * columns))
+            kernel = self.halo_profile(np.hypot(*np.meshgrid(dx, dy)))
+            _HALO_SPECTRA[key] = fft.rfft2(kernel, workers=-1)
+        spread = fft.irfft2(fft.rfft2(sources, s=(2 * rows, 2 * columns), workers=-1) * _HALO_SPECTRA[key],
+                            s=(2 * rows, 2 * columns), workers=-1)
+        return np.clip(spread[:rows, :columns], 0.0, None)
 
     #: How many decay times of wake to bother drawing. Five leaves 0.7% behind.
     WAKE_REACH = 5.0
@@ -447,7 +499,7 @@ class Scene:
         return ((self.halo_beta - 1.0) / (np.pi * alpha ** 2)
                 * (1.0 + (np.asarray(radius, dtype=float) / alpha) ** 2) ** -self.halo_beta)
 
-    def halo_truncation(self, flux: float) -> float:
+    def halo_truncation(self, flux: float, capped: bool = True) -> float:
         """
         How far the halo is worth drawing, or zero when it cannot light a pixel anywhere.
 
@@ -463,7 +515,7 @@ class Scene:
         if not np.isfinite(peak) or peak <= floor:
             return 0.0
         reach = self.halo_alpha * np.sqrt((peak / floor) ** (1.0 / self.halo_beta) - 1.0)
-        return float(min(reach, self.halo_max))
+        return float(min(reach, self.halo_max) if capped else reach)
 
     def truncation(self, flux: float, sigma: float) -> float:
         """
@@ -531,8 +583,13 @@ class Scene:
         sigmas = self.psf_sigma(nx, ny)
 
         for xi, yi, ii, si in zip(nx, ny, intensities, sigmas):
+            # A wing that would reach past `halo_max` is drawn over the whole frame instead, and
+            # this source's patch keeps its core alone
+            wide = halo and self.halo_fraction > 0 and self.halo_truncation(ii, capped=False) > self.halo_max
+            if wide:
+                self.deposit_halo(float(xi), float(yi), ii * self.halo_fraction)
             rad = int(np.ceil(max(self.truncation(ii, si),
-                                  self.halo_truncation(ii) if halo else 0.0)) + 1)
+                                  self.halo_truncation(ii) if halo and not wide else 0.0)) + 1)
             xmin, xmax = max(0, int(np.floor(xi)) - rad), min(self.xres, int(np.floor(xi)) + rad + 1)
             ymin, ymax = max(0, int(np.floor(yi)) - rad), min(self.yres, int(np.floor(yi)) + rad + 1)
             if xmin >= xmax or ymin >= ymax:
@@ -549,7 +606,9 @@ class Scene:
             # is outside an aperture is a fixed few percent rather than a function of the width.
             core = np.outer(self.pixel_gaussian(yi, ymin, ymax - 1, si),
                             self.pixel_gaussian(xi, xmin, xmax - 1, si))
-            if halo and self.halo_fraction > 0:
+            if wide:
+                g = core
+            elif halo and self.halo_fraction > 0:
                 # Sampled at pixel centres rather than integrated over them, which the core cannot
                 # afford and this does not need: at a dozen pixels across the wing hardly varies
                 # inside one pixel, and it is not separable, so integrating it would cost a
@@ -566,4 +625,4 @@ class Scene:
             total = g.sum()
             if total <= 0:
                 continue
-            self.data[ymin:ymax, xmin:xmax] += g / total * ii
+            self._data[ymin:ymax, xmin:xmax] += g / total * (ii * (1.0 - self.halo_fraction) if wide else ii)
