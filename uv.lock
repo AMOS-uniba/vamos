@@ -146,7 +146,7 @@ wheels = [
 
 [[package]]
 name = "demeteor"
-version = "0.3.1"
+version = "0.3.2"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "astropy" },
@@ -157,9 +157,9 @@ dependencies = [
     { name = "pyyaml" },
     { name = "scipy" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/c2/c5/f4179675f178184e3ff51628ab378bbef1cbcd681da0a8f1bf96582b6ea6/demeteor-0.3.1.tar.gz", hash = "sha256:4cb8b98e8a4d0748152065b12f7bcd18492a535464db4ffeaa3cead0e13a9f42", size = 141792, upload-time = "2026-08-25T17:43:27.817Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/c5/28/f2b78c61d23e9716013823bb74a8ee862ee7f38acc0e3c1f6584134d5b9e/demeteor-0.3.2.tar.gz", hash = "sha256:3b0617e76c09b2db4d0d9af039ca2d5ffe9ccd8a2fd383abcd64e37dfdf59049", size = 142367, upload-time = "2026-12-06T17:29:06.257Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/5f/4f/d44e3f4ab9192b409a72493402f51bfe7873db3d1b4ea5c2e76299e93f59/demeteor-0.3.1-py3-none-any.whl", hash = "sha256:f2d6fbdf3315c5d26b5c09b82e9db495ab3badf15bdcab4adaa09542cbce6465", size = 152517, upload-time = "2026-08-25T17:43:26.627Z" },
+    { url = "https://files.pythonhosted.org/packages/36/b7/fd20b40bd534bccf10ba2936f83b6e2b443ec81260008ce7dab74c98982e/demeteor-0.3.2-py3-none-any.whl", hash = "sha256:1185b564e66ad613bbe331ca77b716b60aefae0e006c12542155deeda57c1ebf", size = 153033, upload-time = "2026-12-06T17:29:05.135Z" },
 ]
 
 [[package]]
