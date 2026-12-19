@@ -103,7 +103,7 @@ class Scene:
         self._data = new_data
         self._halo_sources = None
 
-    def build(self, fragments: list[SkyPointSource]):
+    def build(self, fragments: list[SkyPointSource], steady: list[SkyPointSource] = ()):
         """
         Fill the frame: what came through the atmosphere, then what the atmosphere added.
 
@@ -111,6 +111,10 @@ class Scene:
         arrived from outside, so they are summed and then dimmed together -- one column, one air mass
         per pixel. Airglow, scattered moonlight and twilight are made inside it and are added after,
         each carrying its own geometry.
+
+        `steady` is light that comes through the lens like the meteor's but leaves nothing glowing
+        behind it -- satellites, aeroplanes, a reflection (models/lights.py): smeared over the
+        exposure the same way, without the wake.
         """
         logging.info(f"Building a scene ({self.xres}x{self.yres}) at {self.time}")
 
@@ -119,6 +123,8 @@ class Scene:
             self.add_moon()
         self.add_fragments(fragments, exposure=self.detector.exposure * u.s,
                            subsamples=self.subsamples, wake=self.wake)
+        if steady:
+            self.add_fragments(list(steady), exposure=self.detector.exposure * u.s, subsamples=self.subsamples)
         self.attenuate()
         self.add_emission()
 

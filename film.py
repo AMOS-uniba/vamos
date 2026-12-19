@@ -40,6 +40,7 @@ import numpy as np
 import yaml
 from astropy import units as u
 from astropy.coordinates import EarthLocation
+from astropy.time import Time
 from demeteor.catalogue import Catalogue
 from demeteor.fitting.driver import plate_from_degrees
 from demeteor.projections.shifters import ScalingShifter
@@ -49,6 +50,7 @@ from effects import airmass, brightness
 from generate import iso, location_of, topocentric
 from models.detector import Detector
 from models.flight import flight as make_flight
+from models.lights import KINDS, Light, deposit, population
 from models.scene import Scene
 from models.skypointsource import SkyPointSource
 
@@ -64,6 +66,9 @@ DEFAULTS = dict(
     codec='rawvideo',       # 'rawvideo' (Y800 AVI), 'ffv1', or 'libx264'
     crf=None,               # for libx264
     star_limit=6.0,         # stars in the truth: brighter than this
+    objects=(),             # everything else on the video: models/lights.py, one dict each
+    duration=None,          # [s] after the epoch the film runs to at least, meteor or not
+    time=None,              # the epoch, when there is no meteor to take it from
 )
 
 
@@ -91,7 +96,10 @@ def film(meteor_config: dict, observer: dict, renderer: dict, video_path, truth_
     fps = float(renderer['detector'].get('fps', 20))
     exposure = float(renderer['detector']['exposure'])
 
-    meteor = make_flight(meteor_config)
+    meteor = make_flight(meteor_config) if meteor_config else None
+    if meteor is None and not (options['time'] and options['duration']):
+        raise ValueError("A film without a meteor needs a `time` and a `duration`")
+    epoch = meteor.epoch if meteor is not None else Time(options['time'], scale='utc')
     location = location_of(observer)
     rng = np.random.default_rng(seed)
     plate = plates.true_plate(observer, rng)
@@ -104,24 +112,40 @@ def film(meteor_config: dict, observer: dict, renderer: dict, video_path, truth_
     # which is width / 2 in truth pixels
     scaler = ScalingShifter(x0=(width - 1) / 2, y0=(height - 1) / 2, xs=pixel, ys=pixel)
 
-    end = meteor.end() if hasattr(meteor, 'end') else meteor.duration()
+    end = 0.0 if meteor is None else meteor.end() if hasattr(meteor, 'end') else meteor.duration()
+    if options['duration']:
+        end = max(end, float(options['duration']))
     before, after = options['padding']
     stamps = np.arange(-before, end + after, 1 / fps)               # seconds from the epoch
     middles = stamps + exposure / 2
 
     # The flight, densely, as Scene's source: apparent position and flux at the aperture
     wake = renderer.get('wake') or {}
-    reach = Scene.WAKE_REACH * float(wake.get('decay', 0.0))
-    samples = np.arange(-reach - exposure, end + exposure, options['sampling'])
-    samples = samples[(samples >= 0) & (samples <= end)]
-    state = meteor.at(samples)
-    seen = topocentric(state.position, meteor.epoch + samples * u.s, location)
-    altitude = plates.refract(seen.alt.to_value(u.deg))
-    distance = seen.distance.to_value(u.m)
-    magnitude = state.magnitude + 5 * np.log10(distance / 100e3)
-    flux = np.nan_to_num(brightness.flux_from_magnitude(magnitude), nan=0.0, posinf=0.0)
-    source = SkyPointSource(altitude * u.deg, seen.az.to(u.deg), distance * u.m, flux * u.W / u.m ** 2,
-                            meteor.epoch + samples * u.s)
+    sources = []
+    if meteor is not None:
+        reach = Scene.WAKE_REACH * float(wake.get('decay', 0.0))
+        samples = np.arange(-reach - exposure, end + exposure, options['sampling'])
+        samples = samples[(samples >= 0) & (samples <= meteor_end(meteor))]
+        state = meteor.at(samples)
+        seen = topocentric(state.position, epoch + samples * u.s, location)
+        altitude = plates.refract(seen.alt.to_value(u.deg))
+        distance = seen.distance.to_value(u.m)
+        magnitude = state.magnitude + 5 * np.log10(distance / 100e3)
+        flux = np.nan_to_num(brightness.flux_from_magnitude(magnitude), nan=0.0, posinf=0.0)
+        sources.append(SkyPointSource(altitude * u.deg, seen.az.to(u.deg), distance * u.m, flux * u.W / u.m ** 2,
+                                      epoch + samples * u.s))
+
+    # Everything else: the sky's objects sampled as densely as the meteor, over the whole film, and
+    # the camera's own events drawn once from a generator of their own, so adding one does not move
+    # the noise of every frame
+    objects = [Light.from_dict(config) for config in options['objects']]
+    span = np.arange(stamps[0] - exposure, stamps[-1] + 2 * exposure, options['sampling'])
+    steady = [source for light in objects if light.in_sky for source in light.sources(epoch, span)]
+    happenings = {}
+    events_rng = np.random.default_rng([seed, 1])
+    for number, light in enumerate(objects):
+        if not light.in_sky:
+            happenings[number] = light.events(len(stamps), width, height, events_rng)
 
     # A smaller frame over the same sky has larger pixels, each seeing more of it: the gain comes down
     # by the pixel's area, so that the sky sits at the counts it has at the renderer's own size
@@ -139,9 +163,11 @@ def film(meteor_config: dict, observer: dict, renderer: dict, video_path, truth_
     for index, middle in enumerate(middles):
         np.random.seed([seed, index])          # Detector draws from numpy's global generator
         scene = Scene(width, height, projection=projection, scaler=scaler, location=location, catalogue=catalogue,
-                      time=meteor.epoch + middle * u.s, **settings)
-        scene.build([source])
+                      time=epoch + middle * u.s, **settings)
+        scene.build(sources, steady=steady)
         readout = detector.readout(scene.data, scene.xs, scene.ys)
+        readout = deposit(readout, [event for events in happenings.values() for event in events
+                                    if event['frame'] == index], detector.saturation)
         frames.append(np.flip(readout, axis=0).astype(np.uint16 if detector.saturation > 255 else np.uint8))
     frames = np.stack(frames)
     write_video(frames, fps, video_path, options)
@@ -151,21 +177,54 @@ def film(meteor_config: dict, observer: dict, renderer: dict, video_path, truth_
         'seed': seed,
         'video': {'file': Path(video_path).name, 'width': width, 'height': height, 'frames': len(frames),
                   'fps': fps, 'exposure': exposure, 'exposure_offset': exposure / 2,
-                  'start': iso(meteor.epoch + stamps[0] * u.s), 'codec': options['codec'],
+                  'start': iso(epoch + stamps[0] * u.s), 'codec': options['codec'],
                   'bits': int(detector.bits)},
         'observer': observer,
         'plate': plate,
         'pixel': pixel,
         'centre': {'x': width / 2, 'y': height / 2},
-        'meteor': meteor_config | {'model': meteor.name, 'time': iso(meteor.epoch)},
-        'epoch': iso(meteor.epoch),
-        'frames': frame_truth(meteor, location, projection, scaler, detector, renderer, stamps, exposure, frames),
-        'stars': star_truth(catalogue, location, meteor.epoch + float(np.mean(middles)) * u.s, projection, scaler,
+        'meteor': None if meteor is None else meteor_config | {'model': meteor.name, 'time': iso(epoch)},
+        'epoch': iso(epoch),
+        'frames': [] if meteor is None else
+        frame_truth(meteor, location, projection, scaler, detector, renderer, stamps, exposure, frames),
+        'stars': star_truth(catalogue, location, epoch + float(np.mean(middles)) * u.s, projection, scaler,
                             detector, renderer, width, height, options['star_limit']),
+        'objects': [{'kind': light.kind, 'config': dict(config),
+                     'frames': happenings[number] if not light.in_sky else
+                     object_truth(light, projection, scaler, detector, renderer, stamps, exposure, width, height)}
+                    for number, (light, config) in enumerate(zip(objects, options['objects'], strict=True))],
     }
     with open(truth_path, 'w') as handle:
         yaml.safe_dump(truth, handle, sort_keys=False)
     return frames, truth
+
+
+def meteor_end(meteor) -> float:
+    return meteor.end() if hasattr(meteor, 'end') else meteor.duration()
+
+
+def object_truth(light, projection, scaler, detector, renderer, stamps, exposure, width, height) -> list:
+    """
+    Where a sky object was in each frame and how much light it put on the sensor, in counts before
+    noise: summed over its lights, the position their light-weighted centre at the middle of the
+    exposure. An aeroplane between flashes still has a position, and `counts` says it was dark.
+    """
+    entries = []
+    for index, stamp in enumerate(stamps):
+        inside = np.linspace(stamp, stamp + exposure, 17)
+        middle = np.array([stamp + exposure / 2])
+        weights, xs, ys = [], [], []
+        for (alt_in, _, flux_in), (alt, az, _) in zip(light.points(inside), light.points(middle), strict=True):
+            weights.append(float(np.mean(flux_in * counts_per_flux(detector, renderer, alt_in))))
+            x, y = to_pixels(projection, scaler, alt, az)
+            xs.append(float(x[0]))
+            ys.append(float(y[0]))
+        total = sum(weights)
+        w = np.array(weights) / total if total > 0 else np.full(len(weights), 1 / len(weights))
+        x, y = float(np.dot(w, xs)), float(np.dot(w, ys))
+        if 0 <= x <= width and 0 <= y <= height:
+            entries.append({'frame': index, 'x': x, 'y': y, 'counts': total})
+    return entries
 
 
 def counts_per_flux(detector: Detector, renderer: dict, altitude_degrees) -> np.ndarray:
@@ -249,7 +308,8 @@ def write_video(frames: np.ndarray, fps: float, path, options: dict) -> None:
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description="Render a meteor's video as one observer's camera records it")
-    parser.add_argument('meteor', type=argparse.FileType('r'), help="meteor config (config/meteors/*.yaml)")
+    parser.add_argument('meteor', type=argparse.FileType('r'), nargs='?',
+                        help="meteor config (config/meteors/*.yaml); leave out for a film of other things")
     parser.add_argument('observer', type=argparse.FileType('r'), help="observer config (config/observers/*.yaml)")
     parser.add_argument('renderer', type=argparse.FileType('r'), help="camera config (config/renderers/*.yaml)")
     parser.add_argument('-o', '--video', required=True, help="the video to write (.avi for Y800)")
@@ -258,11 +318,26 @@ def main(argv=None):
     parser.add_argument('--size', help="WIDTHxHEIGHT, overriding the renderer's")
     parser.add_argument('--codec', choices=('rawvideo', 'ffv1', 'libx264'), default='rawvideo')
     parser.add_argument('--crf', type=int)
+    parser.add_argument('--objects', type=argparse.FileType('r'),
+                        help="a YAML list of other things to put on the video (models/lights.py)")
+    parser.add_argument('--population', metavar='KIND=N,...',
+                        help=f"and this many more of each kind, drawn at random from the seed: {', '.join(KINDS)}")
+    parser.add_argument('--duration', type=float, help="[s] after the epoch to film to at least")
+    parser.add_argument('--time', help="the epoch, ISO UTC, for a film with no meteor")
     args = parser.parse_args(argv)
-    options = {'seed': args.seed, 'codec': args.codec, 'crf': args.crf}
+    options = {'seed': args.seed, 'codec': args.codec, 'crf': args.crf, 'duration': args.duration, 'time': args.time}
+    renderer = yaml.safe_load(args.renderer)
     if args.size:
         options['width'], options['height'] = (int(value) for value in args.size.lower().split('x'))
-    film(yaml.safe_load(args.meteor), yaml.safe_load(args.observer), yaml.safe_load(args.renderer),
+    objects = list(yaml.safe_load(args.objects) or []) if args.objects else []
+    if args.population:
+        counts = dict(item.split('=') for item in args.population.split(','))
+        objects += population(np.random.default_rng([args.seed, 2]), {kind: int(n) for kind, n in counts.items()},
+                              width=int(options.get('width') or renderer['detector']['xres']),
+                              height=int(options.get('height') or renderer['detector']['yres']),
+                              duration=float(args.duration or 1.0))
+    options['objects'] = objects
+    film(yaml.safe_load(args.meteor) if args.meteor else None, yaml.safe_load(args.observer), renderer,
          args.video, args.truth, options)
 
 
