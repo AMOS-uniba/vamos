@@ -9,11 +9,15 @@ VIDEO = {'width': 800, 'height': 600}
 
 
 def point(frame, x, y):
-    return Thing(frame=frame, x=x, y=y)
+    return {'frame': frame, 'x': x, 'y': y, 'flux': 1.0}
 
 
-def found(objects, stars=()):
-    return Thing(objects=objects, stars=[Thing(x=x, y=y) for x, y in stars])
+def thing(label, geometry, path):
+    return Thing(label=label, geometry=geometry, path=path)
+
+
+def found(objects):
+    return Thing(objects=objects)
 
 
 def truth(objects, meteor=()):
@@ -22,22 +26,24 @@ def truth(objects, meteor=()):
 
 def test_a_satellite_is_matched_to_the_track_along_it():
     path = [{'frame': f, 'x': 300 + f, 'y': 300.0, 'counts': 100} for f in range(10)]
-    near = Thing(kind='satellite', frames=[point(f, 301 + f, 300.5) for f in range(10)])
-    far = Thing(kind='aeroplane', frames=[point(f, 340 + f, 300.0) for f in range(10)])
+    near = thing('moving/satellite', 'path', [point(f, 301 + f, 300.5) for f in range(10)])
+    far = thing('moving/aeroplane', 'path', [point(f, 340 + f, 300.0) for f in range(10)])
     result = match(truth([{'kind': 'satellite', 'frames': path}]), found([far, near]), 3.0)
     assert result == {'pairs': [('satellite', 'satellite')], 'false': ['aeroplane']}
 
 
-def test_a_reflection_among_the_reference_stars_is_static():
+def test_a_reflection_is_a_static_point_and_a_star_is_no_false_positive():
     spot = [{'frame': f, 'x': 200.5, 'y': 250.5, 'counts': 80} for f in range(5)]
-    result = match(truth([{'kind': 'reflection', 'frames': spot}]), found([], stars=[(201.0, 250.0)]), 3.0)
-    assert result['pairs'] == [('reflection', 'static')]
+    there = thing('static/unknown', 'point', [point(-1, 201.0, 250.0)])
+    star = thing('static/unknown', 'point', [point(-1, 300.0, 300.0)])
+    result = match(truth([{'kind': 'reflection', 'frames': spot}]), found([star, there]), 3.0)
+    assert result == {'pairs': [('reflection', 'static')], 'false': []}
 
 
 def test_a_spike_must_be_in_its_own_frame():
     spike = [{'frame': 7, 'x': 400.5, 'y': 300.5, 'counts': 200},
              {'frame': 7, 'x': 401.5, 'y': 300.5, 'counts': 90, 'part': True}]
-    elsewhere = Thing(kind='spike', frames=[point(8, 400.5, 300.5)])
+    elsewhere = thing('sensor/spike', 'point', [point(8, 400.5, 300.5)])
     result = match(truth([{'kind': 'spike', 'frames': spike}]), found([elsewhere]), 3.0)
     assert result == {'pairs': [('spike', 'missed')], 'false': ['spike']}
 

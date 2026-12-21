@@ -6,18 +6,18 @@ matched to what valdo called it.
 
     uv run python evaluate_objects.py --clips 16 --jobs 8 -o out/objects
 
-prints a table, truth kind by valdo's class, and keeps each clip's video, truth and document in the
-output directory so that a surprising row can be looked at.
+prints a table, truth kind by valdo's first label, and keeps each clip's video, truth and document in
+the output directory so that a surprising row can be looked at. A label is counted by its name without
+its group: `moving/meteor` is `meteor`, and every `static/...` is `static`.
 
 **Matching.**
 - A moving thing (meteor, satellite, aeroplane) is matched to the valdo track whose positions lie
   within `--radius` pixels of the truth's, in the median over the frames both have, with the largest
   overlap.
-- A reflection or a hot pixel, being fixed, is matched to a valdo source within the radius of it.
-  Since valdo lists a static source that is not a hot pixel as a reference star and not as an object,
-  a reflection found that way counts as `static`.
+- A reflection or a hot pixel, being fixed, is matched to a valdo point within the radius of it.
 - A spike is matched to a one-frame event in its own frame.
-- Whatever valdo found that matches nothing is counted as a false positive, by its class.
+- Whatever valdo found that matches nothing is counted as a false positive, by its label -- but for
+  the static points, which are stars.
 - Only what is inside the lens's circle counts: valdo looks nowhere else, deliberately, and a hot
   pixel in the corner of the frame is nobody's business.
 """
@@ -34,7 +34,24 @@ from film import film
 from models.lights import population
 
 MOVING = ('meteor', 'satellite', 'aeroplane')
-COLUMNS = ('meteor', 'satellite', 'aeroplane', 'static', 'hot_pixel', 'spike', 'flash', 'unknown', 'missed')
+COLUMNS = ('meteor', 'satellite', 'aeroplane', 'static', 'hot_pixel', 'spike', 'flash', 'lightning', 'unknown',
+           'missed')
+
+
+def short(label: str) -> str:
+    """ valdo's label as this table counts it """
+    group, name = label.split('/')
+    return 'static' if group == 'static' else 'unknown' if name == 'unknown' else name
+
+
+def kind_of(item) -> str:
+    return short(item.label)
+
+
+def place(item) -> tuple[int, float, float]:
+    """ A point object's frame and position """
+    entry = item.path[0]
+    return entry['frame'], entry['x'], entry['y']
 
 
 def render(job):
@@ -72,7 +89,7 @@ def match(truth: dict, found, radius: float) -> dict:
     pairs = []
 
     def moving_distance(entries, item):
-        here = {point.frame: (point.x, point.y) for point in item.frames}
+        here = {point['frame']: (point['x'], point['y']) for point in item.path}
         shared = [math.hypot(here[e['frame']][0] - e['x'], here[e['frame']][1] - e['y'])
                   for e in entries if e['frame'] in here]
         return (float(np.median(shared)) if shared else math.inf), len(shared)
@@ -90,39 +107,41 @@ def match(truth: dict, found, radius: float) -> dict:
         if kind in MOVING:
             best, best_overlap = None, 0
             for index, item in enumerate(objects):
-                if index in used or item.kind not in (*MOVING, 'unknown'):
+                if index in used or item.geometry != 'path':
                     continue
                 distance, overlap = moving_distance(entries, item)
                 if distance <= radius and overlap > best_overlap:
                     best, best_overlap = index, overlap
             if best is None:
+                # So slow it stayed put: a point from the stack, where the path was
+                best = next((index for index, item in enumerate(objects) if index not in used
+                             and item.geometry == 'point' and place(item)[0] == -1
+                             and min(math.hypot(place(item)[1] - e['x'], place(item)[2] - e['y']) for e in entries)
+                             <= radius), None)
+            if best is None:
                 pairs.append((kind, 'missed'))
             else:
                 used.add(best)
-                pairs.append((kind, objects[best].kind))
+                pairs.append((kind, kind_of(objects[best])))
         elif kind in ('reflection', 'hot_pixel'):
             x, y = entries[0]['x'], entries[0]['y']
             hit = next((index for index, item in enumerate(objects) if index not in used
-                        and item.kind in ('hot_pixel', 'static') and item.frames
-                        and math.hypot(item.frames[0].x - x, item.frames[0].y - y) <= radius), None)
+                        and item.geometry == 'point' and place(item)[0] == -1
+                        and math.hypot(place(item)[1] - x, place(item)[2] - y) <= radius), None)
             if hit is not None:
                 used.add(hit)
-                pairs.append((kind, objects[hit].kind))
-            elif any(math.hypot(star.x - x, star.y - y) <= radius for star in found.stars):
-                pairs.append((kind, 'static'))
-            else:
-                pairs.append((kind, 'missed'))
+            pairs.append((kind, kind_of(objects[hit]) if hit is not None else 'missed'))
         elif kind == 'spike':
             for event in (e for e in entries if not e.get('part')):
                 hit = next((index for index, item in enumerate(objects) if index not in used
-                            and item.kind in ('spike', 'flash') and item.frames
-                            and item.frames[0].frame == event['frame']
-                            and math.hypot(item.frames[0].x - event['x'], item.frames[0].y - event['y']) <= radius),
+                            and item.geometry == 'point' and place(item)[0] == event['frame']
+                            and math.hypot(place(item)[1] - event['x'], place(item)[2] - event['y']) <= radius),
                            None)
                 if hit is not None:
                     used.add(hit)
-                pairs.append(('spike', objects[hit].kind if hit is not None else 'missed'))
-    false = [item.kind for index, item in enumerate(objects) if index not in used]
+                pairs.append(('spike', kind_of(objects[hit]) if hit is not None else 'missed'))
+    false = [kind_of(item) for index, item in enumerate(objects)
+             if index not in used and kind_of(item) != 'static']
     return {'pairs': pairs, 'false': false}
 
 
