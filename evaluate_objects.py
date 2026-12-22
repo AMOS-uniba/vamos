@@ -69,7 +69,10 @@ def render(job):
     options = {'width': width, 'height': height, 'seed': int(settings['seed'] * 1000 + number),
                'time': settings['time'], 'duration': settings['duration'], 'objects': objects}
     video, truth_path = directory / f'{number:03d}.avi', directory / f'{number:03d}.yaml'
-    _, truth = film(meteor, settings['observer'], settings['renderer'], video, truth_path, options)
+    if settings['reuse'] and video.exists() and truth_path.exists():
+        truth = yaml.safe_load(truth_path.read_text())
+    else:
+        _, truth = film(meteor, settings['observer'], settings['renderer'], video, truth_path, options)
     start = datetime.datetime.fromisoformat(truth['video']['start'])
     found = Pipeline().run(open_video(video), start, truth['video']['exposure_offset'])
     document.write(found, directory / f'{number:03d}.valdo.yaml')
@@ -178,6 +181,8 @@ def main(argv=None):
     parser.add_argument('--observer', default='config/observers/knm.yaml')
     parser.add_argument('--renderer', default='config/renderers/default.yaml')
     parser.add_argument('--radius', type=float, default=3.0, help="[px] how close a match must be")
+    parser.add_argument('--reuse', action='store_true',
+                        help="run valdo again on the clips already in the directory, rendering only what is missing")
     args = parser.parse_args(argv)
 
     output = Path(args.output)
@@ -187,6 +192,7 @@ def main(argv=None):
     settings = {
         'output': str(output), 'seed': args.seed, 'size': tuple(int(v) for v in args.size.lower().split('x')),
         'duration': args.duration, 'time': args.time, 'radius': args.radius, 'meteor_share': args.meteor_share,
+        'reuse': args.reuse,
         'population': {kind: int(n) for kind, n in (item.split('=') for item in args.population.split(','))},
         'meteor': meteor, 'observer': yaml.safe_load(open(args.observer)),
         'renderer': yaml.safe_load(open(args.renderer)),
